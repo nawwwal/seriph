@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import HomeHeaderSearch from '@/components/home/HomeHeaderSearch';
+import { HeaderSearchTypeahead } from '@/components/search/SearchTypeahead';
 import AppShellLogoLink from '@/components/layout/AppShellLogoLink';
 import { MotionHeader, MotionSlot } from '@/components/motion/shellMotion';
 import { buttonClassName } from '@/components/ui/buttonStyles';
@@ -44,7 +44,7 @@ export default function AppShellHeader({
             </div>
           ) : (
             <MotionSlot show id="header-search" className="relative min-w-0 flex-1">
-              <HomeHeaderSearch />
+              <HeaderSearchTypeahead />
             </MotionSlot>
           )}
         </div>
@@ -59,7 +59,7 @@ export default function AppShellHeader({
     >
       <AppShellLogoLink compact={compact} move={move} />
       <MotionSlot show={!compact} id="header-search" className="relative min-w-0 flex-1">
-        <HomeHeaderSearch />
+        <HeaderSearchTypeahead />
       </MotionSlot>
       <MotionSlot
         show={Boolean(compact && headerActions)}

@@ -51,6 +51,17 @@ Seriph is built for **two kinds of users**, and the second one is the long game:
    what?" They search by semantics, get back reasoned matches, and use the actual
    font assets directly. See [search-and-agents.md](./search-and-agents.md).
 
+### Primary jobs to be done
+
+- **Find the right face by name or mood:** open Shelf (`/`), jump by letter or
+  classification/mood filter, sort, or use instant typeahead and hybrid semantic
+  search (`/search`) to reach the right family in seconds.
+- **Preview and drop a font into work:** inspect weights/variable axes, test
+  live copy in the Type Playground, copy the `/css2` `<link>` or download the zip.
+- **Curate a messy attic:** drag loose fonts, folders, or nested zips anywhere
+  to add them without waiting on AI, and merge duplicate splits or delete junk
+  directly from the Shelf or Family Detail.
+
 ## Product principles
 
 - **Visual-first, always.** The font itself — rendered, interactive — is the

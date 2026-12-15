@@ -1,9 +1,7 @@
 'use client';
 
-const modeClass = (active: boolean) =>
-  `px-2 py-1 text-xs font-bold uppercase rule ${active ? 'ink-bg' : ''}`;
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
-/** Compact unit mode chips for playground sliders (em/px, %/px, …). */
 export default function TypePlaygroundUnitToggle<T extends string>({
   modes,
   value,
@@ -18,18 +16,12 @@ export default function TypePlaygroundUnitToggle<T extends string>({
   format?: (mode: T) => string;
 }) {
   return (
-    <div className="flex shrink-0 items-center" role="group" aria-label={label}>
-      {modes.map((mode) => (
-        <button
-          type="button"
-          key={mode}
-          className={modeClass(value === mode)}
-          aria-pressed={value === mode}
-          onClick={() => onChange(mode)}
-        >
-          {format(mode)}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      label={label}
+      value={value}
+      options={modes.map((mode) => ({ value: mode, label: format(mode) }))}
+      onChange={onChange}
+      size="xs"
+    />
   );
 }

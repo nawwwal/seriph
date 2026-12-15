@@ -1,7 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
-import { isThemeName, ThemeName } from '@/lib/theme/themes';
+import { createContext, use, useSyncExternalStore, type ReactNode } from 'react';
+import { isThemeName, type ThemeName } from '@/lib/theme/themes';
 
 export type { ThemeName };
 
@@ -12,84 +12,61 @@ interface ThemeContextType {
   clearPreviewTheme: (theme?: ThemeName) => void;
 }
 
-const ThemeContext = createContext<ThemeContextType>({
-  theme: 'ink',
-  setTheme: () => {},
-  previewTheme: () => {},
-  clearPreviewTheme: () => {},
-});
+const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-const themeChangedEvent = 'seriph-theme-change';
-const themeStorageKey = 'seriph-theme:v1';
-const legacyThemeStorageKey = 'theme';
-
-/** Avoid redundant DOM writes when roller re-fires the same theme. */
+const THEME_EVENT = 'seriph-theme-change';
+const THEME_KEY = 'seriph-theme:v1';
+const LEGACY_KEY = 'theme';
 let paintedKey = '';
 
 function readStoredTheme(): ThemeName {
   if (typeof window === 'undefined') return 'ink';
   try {
-    const saved =
-      window.localStorage.getItem(themeStorageKey) ??
-      window.localStorage.getItem(legacyThemeStorageKey);
+    const saved = window.localStorage.getItem(THEME_KEY) ?? window.localStorage.getItem(LEGACY_KEY);
     return isThemeName(saved) ? saved : 'ink';
   } catch {
     return 'ink';
   }
 }
 
-function subscribeToThemeChanges(onStoreChange: () => void) {
-  window.addEventListener('storage', onStoreChange);
-  window.addEventListener(themeChangedEvent, onStoreChange);
-  return () => {
-    window.removeEventListener('storage', onStoreChange);
-    window.removeEventListener(themeChangedEvent, onStoreChange);
-  };
-}
-
-function getServerThemeSnapshot(): ThemeName {
-  return 'ink';
-}
-
 function paintTheme(next: ThemeName, preview: boolean) {
+  if (typeof document === 'undefined') return;
   const key = `${next}:${preview ? '1' : '0'}`;
   if (paintedKey === key) return;
   paintedKey = key;
   const root = document.documentElement;
-  // Preview flag first so duration/ease apply to this paint.
   root.dataset.themePreview = preview ? 'true' : 'false';
   root.setAttribute('data-theme', next);
 }
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const theme = useSyncExternalStore(
-    subscribeToThemeChanges,
-    readStoredTheme,
-    getServerThemeSnapshot,
-  );
+function subscribe(onStoreChange: () => void) {
+  const syncAndNotify = () => {
+    paintTheme(readStoredTheme(), false);
+    onStoreChange();
+  };
+  window.addEventListener('storage', syncAndNotify);
+  window.addEventListener(THEME_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener('storage', syncAndNotify);
+    window.removeEventListener(THEME_EVENT, onStoreChange);
+  };
+}
 
-  useEffect(() => {
-    paintTheme(theme, false);
-  }, [theme]);
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const theme = useSyncExternalStore(subscribe, readStoredTheme, () => 'ink' as ThemeName);
 
   const setTheme = (newTheme: ThemeName) => {
     paintTheme(newTheme, false);
     try {
-      localStorage.setItem(themeStorageKey, newTheme);
-      localStorage.removeItem(legacyThemeStorageKey);
-    } catch {
-      // DOM theme still updates when storage is blocked.
-    }
-    window.dispatchEvent(new Event(themeChangedEvent));
+      localStorage.setItem(THEME_KEY, newTheme);
+      localStorage.removeItem(LEGACY_KEY);
+    } catch {}
+    window.dispatchEvent(new Event(THEME_EVENT));
   };
 
-  const previewTheme = (previewedTheme: ThemeName) => {
-    paintTheme(previewedTheme, true);
-  };
-
-  const clearPreviewTheme = (committedTheme?: ThemeName) => {
+  const previewTheme = (previewedTheme: ThemeName) => paintTheme(previewedTheme, true);
+  const clearPreviewTheme = (committedTheme?: ThemeName) =>
     paintTheme(committedTheme ?? readStoredTheme(), false);
-  };
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme, previewTheme, clearPreviewTheme }}>
@@ -99,9 +76,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function useTheme() {
-  const context = useContext(ThemeContext);
-  if (!context) {
-    throw new Error('useTheme must be used within a ThemeProvider');
-  }
+  const context = use(ThemeContext);
+  if (!context) throw new Error('useTheme must be used within a ThemeProvider');
   return context;
 }

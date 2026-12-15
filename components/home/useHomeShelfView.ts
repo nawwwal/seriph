@@ -1,19 +1,27 @@
 'use client';
 
-import { startTransition, useCallback, useMemo, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useUploadActions } from '@/lib/contexts/UploadContext';
 import { clearFamilyDetailNegativeCacheForUser } from '@/lib/cache/familyDetailClient';
 import { clearShelfFamilyCache, useInfiniteFamilies } from '@/lib/hooks/useInfiniteFamilies';
 import { useShelfMutations } from '@/lib/hooks/useShelfMutations';
 import { useSearchIndex } from '@/lib/hooks/useSearchIndex';
 import { useMergeSuggestions } from '@/lib/hooks/useMergeSuggestions';
+import { sortCatalogFamilies, type CatalogSort } from '@/lib/search/catalogSort';
 import { clearSearchIndexCache } from '@/lib/search/searchIndexCache';
 import type { SearchIndexItem } from '@/models/search.models';
 import type { ShelfFamily } from '@/models/shelf.models';
 import { deriveAvailableInitials, filterFamiliesByInitial, type AlphabetInitial, type LetterInitial } from './alphabetFilter';
 import { applyShelfFilters, deriveShelfMoods, emptyShelfFilters, hasShelfFilters, type ShelfFilterState } from './shelfFilters';
+import {
+  DEFAULT_SHELF_URL_STATE,
+  getServerShelfUrlSnapshot,
+  parseShelfUrlSearch,
+  readShelfUrlSearchSnapshot,
+  subscribeShelfUrlSearch,
+  writeShelfUrlState,
+} from './shelfUrlState';
 import type { User } from 'firebase/auth';
-import { useEffect } from 'react';
 
 function indexItemToShelfFamily(item: SearchIndexItem): ShelfFamily {
   return {
@@ -31,9 +39,16 @@ function indexItemToShelfFamily(item: SearchIndexItem): ShelfFamily {
 export function useHomeShelfView(user: User) {
   const { onCompleted, openImport } = useUploadActions();
   const shelf = useInfiniteFamilies();
-  const searchIndex = useSearchIndex({ enabled: !shelf.isInitialLoading && shelf.families.length > 0 });
-  const [selectedInitial, setSelectedInitial] = useState<AlphabetInitial>('ALL');
-  const [filters, setFilters] = useState<ShelfFilterState>(emptyShelfFilters);
+  const searchIndex = useSearchIndex({ enabled: Boolean(user) });
+  const urlSearch = useSyncExternalStore(
+    subscribeShelfUrlSearch,
+    readShelfUrlSearchSnapshot,
+    getServerShelfUrlSnapshot,
+  );
+  const urlState = useMemo(() => parseShelfUrlSearch(urlSearch), [urlSearch]);
+  const selectedInitial = urlState.letter;
+  const filters = urlState.filters;
+  const sort = urlState.sort;
   const merge = useMergeSuggestions(user);
 
   const refreshShelf = useCallback(async () => {
@@ -57,32 +72,43 @@ export function useHomeShelfView(user: User) {
   }, [searchIndex.items]);
 
   const hasActiveFilters = activeInitial !== 'ALL' || hasShelfFilters(filters);
+  const needsFullPool = (hasActiveFilters || sort !== 'name-asc') && searchIndex.items.length > 0;
   const fullPool = useMemo(() => {
-    if (!hasActiveFilters || searchIndex.items.length === 0) return shelf.families;
+    if (!needsFullPool) return shelf.families;
     const byId = new Map(shelf.families.map((family) => [family.id, family]));
     for (const item of searchIndex.items) {
       const key = item.slug || item.id;
       if (!byId.has(key)) byId.set(key, indexItemToShelfFamily(item));
     }
-    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [hasActiveFilters, searchIndex.items, shelf.families]);
+    return [...byId.values()];
+  }, [needsFullPool, searchIndex.items, shelf.families]);
 
   const visibleFamilies = useMemo(() => {
     const byFilters = applyShelfFilters(fullPool, filters, indexById);
-    return filterFamiliesByInitial(byFilters, activeInitial);
-  }, [activeInitial, filters, fullPool, indexById]);
+    const byInitial = filterFamiliesByInitial(byFilters, activeInitial);
+    return sortCatalogFamilies(byInitial, sort);
+  }, [activeInitial, filters, fullPool, indexById, sort]);
   const moods = useMemo(() => deriveShelfMoods(searchIndex.items), [searchIndex.items]);
 
-  const updateInitial = useCallback((next: AlphabetInitial) => startTransition(() => setSelectedInitial(next)), []);
-  const updateFilters = useCallback((next: ShelfFilterState) => startTransition(() => setFilters(next)), []);
-  const resetFilters = useCallback(() => startTransition(() => { setSelectedInitial('ALL'); setFilters(emptyShelfFilters); }), []);
+  const updateInitial = useCallback((next: AlphabetInitial) => startTransition(() => {
+    writeShelfUrlState({ ...urlState, letter: next });
+  }), [urlState]);
+  const updateFilters = useCallback((next: ShelfFilterState) => startTransition(() => {
+    writeShelfUrlState({ ...urlState, filters: next });
+  }), [urlState]);
+  const updateSort = useCallback((next: CatalogSort) => startTransition(() => {
+    writeShelfUrlState({ ...urlState, sort: next });
+  }), [urlState]);
+  const resetFilters = useCallback(() => startTransition(() => {
+    writeShelfUrlState(DEFAULT_SHELF_URL_STATE);
+  }), []);
 
   const showShelfSkeleton = shelf.isInitialLoading && shelf.families.length === 0;
   return {
     shelf, mutations, mergeSuggestions: merge.suggestions, onDismissSuggestion: merge.dismiss,
     handleAddFonts: openImport, activeInitial, setSelectedInitial: updateInitial, presentInitials,
-    filters, setFilters: updateFilters, hasActiveFilters, resetFilters, moods, visibleFamilies,
-    showShelfSkeleton, isEmpty: !showShelfSkeleton && shelf.families.length === 0,
+    filters, setFilters: updateFilters, sort, setSort: updateSort, hasActiveFilters, resetFilters,
+    moods, visibleFamilies, showShelfSkeleton, isEmpty: !showShelfSkeleton && shelf.families.length === 0,
     hasBlockingError: Boolean(shelf.error && shelf.families.length === 0),
   };
 }

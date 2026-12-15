@@ -1,7 +1,7 @@
 'use client';
 
 import type { VariableAxis } from '@/models/font.models';
-import AxisSlider from './AxisSlider';
+import { Slider } from '@/components/ui/Slider';
 import TypePlaygroundRange from './TypePlaygroundRange';
 import TypePlaygroundLineHeight from './typePlaygroundLineHeight';
 import TypePlaygroundUnitToggle from './typePlaygroundUnitToggle';
@@ -23,7 +23,6 @@ interface SlidersProps {
   onAxisChange: (tag: string, value: number) => void;
 }
 
-/** Font size, tracking, leading, and variable-axis controls. */
 export default function TypePlaygroundSliders({ state, axes, onPatch, onAxisChange }: SlidersProps) {
   const spacingRange = LETTER_SPACING_RANGES[state.letterSpacingMode];
   const setSpacingMode = (mode: LetterSpacingMode) =>
@@ -66,10 +65,25 @@ export default function TypePlaygroundSliders({ state, axes, onPatch, onAxisChan
         )}
       />
       <TypePlaygroundLineHeight state={state} setMode={setLineHeightMode} onPatch={onPatch} />
-      {axes.map((axis) => (
-        <AxisSlider key={axis.tag} axis={axis}
-          value={state.axisValues[axis.tag] ?? axis.defaultValue} onChange={onAxisChange} />
-      ))}
+      {axes.map((axis) => {
+        const range = axis.maxValue - axis.minValue;
+        const step = axis.tag === 'wght' || range > 100 ? 1 : range / 100;
+        const axisValue = state.axisValues[axis.tag] ?? axis.defaultValue;
+        return (
+          <Slider
+            key={axis.tag}
+            id={`slider-${axis.tag}`}
+            label={`${axis.name} (${axis.tag})`}
+            min={axis.minValue}
+            max={axis.maxValue}
+            step={step}
+            value={axisValue}
+            onChange={(next) => onAxisChange(axis.tag, next)}
+            ariaLabel={`${axis.name} (${axis.tag})`}
+            ariaValueText={`${axis.name} ${axisValue}`}
+          />
+        );
+      })}
     </div>
   );
 }

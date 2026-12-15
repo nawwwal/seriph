@@ -1,12 +1,11 @@
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import AlphabetRail from '@/components/home/AlphabetRail';
 import HomeCatalogCanvas from '@/components/home/HomeCatalogCanvas';
 import HomeShell from '@/components/home/HomeShell';
 import ShelfStats from '@/components/home/ShelfStats';
 import DeleteFamiliesDialog from '@/components/home/DeleteFamiliesDialog';
-import MergeUndoToast from '@/components/home/MergeUndoToast';
 import { useShelfScrollRestoration } from '@/lib/hooks/useShelfScrollRestoration';
 import { useHomeShelfView } from './useHomeShelfView';
 import { useSeriphWebMcp } from '@/lib/hooks/useSeriphWebMcp';
@@ -26,6 +25,15 @@ export default function HomePageContent({ user }: { user: User }) {
     loadMore: view.shelf.loadMore,
   });
 
+  const pendingDeleteNames = useMemo(() => {
+    const ids = view.mutations.pendingDeleteIds;
+    if (!ids?.length) return undefined;
+    const byId = new Map<string, string>();
+    for (const family of view.shelf.families) byId.set(family.id, family.name);
+    for (const family of view.visibleFamilies) byId.set(family.id, family.name);
+    return ids.map((id) => byId.get(id)).filter((name): name is string => Boolean(name));
+  }, [view.mutations.pendingDeleteIds, view.shelf.families, view.visibleFamilies]);
+
   return (
     <>
       <HomeShell
@@ -37,6 +45,8 @@ export default function HomePageContent({ user }: { user: User }) {
             filters={view.filters}
             moods={view.moods}
             onFiltersChange={view.setFilters}
+            sort={view.sort}
+            onSortChange={view.setSort}
           />
         )}
         statusStrip={<ShelfStats stats={view.shelf.stats} />}
@@ -51,18 +61,11 @@ export default function HomePageContent({ user }: { user: User }) {
       {view.mutations.pendingDeleteIds && (
         <DeleteFamiliesDialog
           count={view.mutations.pendingDeleteIds.length}
+          familyNames={pendingDeleteNames}
           isDeleting={view.mutations.isMutating}
           error={view.mutations.deleteError}
           onCancel={() => !view.mutations.isMutating && view.mutations.setPendingDeleteIds(null)}
           onConfirm={view.mutations.confirmDelete}
-        />
-      )}
-      {view.mutations.mergeUndo && (
-        <MergeUndoToast
-          undoExpiresAt={view.mutations.mergeUndo.undoExpiresAt}
-          isMutating={view.mutations.isMutating}
-          onUndo={view.mutations.undoMerge}
-          onDismiss={() => view.mutations.setMergeUndo(null)}
         />
       )}
     </>

@@ -8,7 +8,7 @@ export function isFirestoreIndexUnavailable(error: unknown): boolean {
 }
 
 export function sortCatalogDocsByName(docs: QueryDocumentSnapshot[]): QueryDocumentSnapshot[] {
-  return [...docs].sort((left, right) => {
+  return docs.toSorted((left, right) => {
     const leftName = typeof left.get('name') === 'string' ? left.get('name') : left.id;
     const rightName = typeof right.get('name') === 'string' ? right.get('name') : right.id;
     return leftName.localeCompare(rightName) || left.id.localeCompare(right.id);

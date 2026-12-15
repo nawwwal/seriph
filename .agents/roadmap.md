@@ -1,40 +1,17 @@
 # Seriph — Roadmap (orientation only)
 
-> Deliberately small. This file orients a reader; it is **not** a second planning
-> system. If/when a Plane project exists, Plane is the canonical roadmap and this
-> file just points to it.
+> Short orientation of product phases. See [implementation-status.md](./implementation-status.md)
+> for exact current live vs. branch build status.
 
-## Where the product is becoming
+## Phase sequence
 
-Seriph is moving from a *font upload + legacy enrichment pipeline* toward a
-**visual, semantically-searchable font library** that both a human and AI agents
-can query by mood and intent. The front-end stays; the AI/search core is being
-modernized around multimodal models (see [architecture.md](./architecture.md),
-[models-and-stack.md](./models-and-stack.md)).
+1. **Foundation & design system.** ✅ Complete on branch — `@ui-sdk/react` migration, URL-synced shelf/search/sort, 15 wired behavioral/security tests, and line-count/lint gates green.
+2. **Fast & durable store-first ingestion.** ✅ Implemented (`ingestFontsFastHttp` fast path + parallel Cloud Tasks workers) — pending `firebase deploy --only functions` + `NEXT_PUBLIC_FAST_INGEST_URL` in production.
+3. **Multi-style multimodal enrichment.** ✅ Implemented (Regular/Bold/Italic 3-style specimen sheet, pure visual `image_vec`, parallel JEV verify/label/pairing) — pending `firebase deploy --only functions`.
+4. **Quantized MRL + RRF semantic search.** ✅ Implemented (`512`-dim `Int8Array` in-memory index keyed on `libraryRevision`, Weighted RRF `K=40`, Firestore `2048`-dim KNN fallback) — pending `firebase deploy --only functions`.
+5. **Agent access (MCP).** ⏳ Next phase — read-only MCP tool layer over the retrieval & CDN API ([search-and-agents.md](./search-and-agents.md)).
 
-## Rough phase sequence (leverage order, not a commitment)
+## Planning notes
 
-Status as of 2026-06-28 — see [implementation-status.md](./implementation-status.md)
-for the full as-built record.
-
-1. **Foundation / cleanup.** ✅ Done — deps current, gates green, legacy stages
-   identified and removed.
-2. **Ingestion contract.** ✅ Live — store-first ingestion: parse
-   → canonicalize (GF model) → woff2 → public bucket → family doc (`ready`).
-3. **Modern enrichment.** ✅ Live — specimen render → single
-   multimodal pass → **text** embedding (image embedding deferred). Legacy chain retired.
-4. **Semantic search.** ✅ Live — Firestore-native vector search +
-   structured filters; search UI wired. Vertex File Search retired.
-5. **Agent access (MCP).** ⏳ Not started — next phase. See
-   [search-and-agents.md](./search-and-agents.md).
-
-**Remaining product gap after launch:** migrate/re-ingest any existing old-schema
-fonts. Details and deferred follow-ups are in
-[implementation-status.md](./implementation-status.md).
-
-## Canonical planning
-
-- **Plane** (if configured): roadmap phases, milestones, work items, dependencies.
-- **This repo's `.agents/`**: product thesis, architecture, and quality bars.
-- Keep them from disagreeing; when they do, Plane wins on *sequencing*, `.agents/`
-  wins on *product/architecture intent*.
+- Re-migrating any legacy pre-schema fonts remains an explicit operator script (`npm run migrate:old-schema-fonts --prefix functions`).
+- Keep roadmap status lightweight; use `.agents/implementation-status.md` as the current build record.

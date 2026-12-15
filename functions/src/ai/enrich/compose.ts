@@ -15,13 +15,24 @@ export async function composeEnrichment(
 ): Promise<FontEnrichment | null> {
   const parsed = parseAnalysis(family, text);
   if (!parsed) return null;
-  const verified = await verifyGeminiFields(family, parsed);
-  if (!getConfigBoolean(RC_KEYS.jevEnrichmentEnabled, false)) return verified;
-  try {
-    return await labeler(family, verified);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logger.warn(`[enrich ${family.slug}] jev labeling failed; keeping Gemini labels`, { message });
-    return verified;
+  if (!getConfigBoolean(RC_KEYS.jevEnrichmentEnabled, false)) {
+    return verifyGeminiFields(family, parsed);
   }
+  const [verified, labeled] = await Promise.all([
+    verifyGeminiFields(family, parsed),
+    labeler(family, parsed).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn(`[enrich ${family.slug}] jev labeling failed; keeping Gemini labels`, { message });
+      return parsed;
+    }),
+  ]);
+  return {
+    ...verified,
+    searchClass: labeled.searchClass ?? verified.searchClass,
+    moods: labeled.moods,
+    useCases: labeled.useCases,
+    moodScores: labeled.moodScores,
+    useCaseScores: labeled.useCaseScores,
+    jevVersion: labeled.jevVersion,
+  };
 }

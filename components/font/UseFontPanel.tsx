@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import type { Font, FontFamily } from '@/models/font.models';
+import { toast } from '@/lib/ui/toast';
 import { useOptionalFamilyDetail } from './FamilyDetailContext';
+import { copyTextWithFallback } from './typePlaygroundCopy';
 import { isItalicFace } from './typePlaygroundState';
 import CopyRow from './CopyRow';
 
@@ -26,9 +28,6 @@ function css2Spec(fonts: Font[]): string {
 export default function UseFontPanel({ family }: { family: FontFamily }) {
   const ctx = useOptionalFamilyDetail();
   const activeFace = ctx?.state.selectedFace;
-  const [copied, setCopied] = useState<string | null>(null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
 
   const info = useMemo(() => {
     const fonts = family.fonts || [];
@@ -45,20 +44,17 @@ export default function UseFontPanel({ family }: { family: FontFamily }) {
 
   if (!info.cdnUrl && !info.cssHref) return null;
 
-  const copy = async (value: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(key);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopied((k) => (k === key ? null : k)), 1500);
-    } catch { /* ignore */ }
+  const copy = async (value: string, label: string) => {
+    const ok = await copyTextWithFallback(value);
+    if (ok) toast.success(`Copied ${label}`);
+    else toast.error(`Could not copy ${label}`);
   };
 
   return (
     <section className="mt-6 rule p-4 rounded-[var(--radius)]">
       <div className="space-y-2">
-        {info.linkSnippet && <CopyRow label="CSS" value={info.linkSnippet} copyKey="css" copied={copied} onCopy={copy} />}
-        {info.cdnUrl && <CopyRow label="WOFF2" value={info.cdnUrl} copyKey="woff2" copied={copied} onCopy={copy} />}
+        {info.linkSnippet && <CopyRow label="CSS" value={info.linkSnippet} onCopy={(v) => void copy(v, 'CSS link')} />}
+        {info.cdnUrl && <CopyRow label="WOFF2" value={info.cdnUrl} onCopy={(v) => void copy(v, 'WOFF2 URL')} />}
         {info.downloadUrl && (
           <div className="flex items-center pt-1">
             <a href={info.downloadUrl} className="uppercase text-xs font-bold rule px-2.5 py-1.5 rounded-[var(--radius)] btn-ink">

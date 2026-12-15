@@ -1,9 +1,9 @@
 'use client';
 
-import { FontFamily } from '@/models/font.models';
+import type { FontFamily } from '@/models/font.models';
 import type { ShelfFamily } from '@/models/shelf.models';
 import Link from 'next/link';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { useRegisterFamilyFonts } from '@/lib/hooks/useRegisterFamilyFonts';
 import { useFamilyRoutePrefetch } from '@/lib/hooks/useFamilyRoutePrefetch';
@@ -22,11 +22,12 @@ interface FamilyCoverProps {
   isSelected?: boolean;
   onToggleSelected?: (familyId: string) => void;
   onOpenContextMenu?: (event: { familyId: string; x: number; y: number }) => void;
+  footer?: ReactNode;
 }
 
 function FamilyCover({
   family, isSelectionMode = false, isSelected = false,
-  onToggleSelected, onOpenContextMenu,
+  onToggleSelected, onOpenContextMenu, footer,
 }: FamilyCoverProps) {
   const { ref, inView } = useInViewport<HTMLAnchorElement>(PREVIEW_FONT_ROOT_MARGIN);
   useRegisterFamilyFonts(isFullFamily(family) ? family : null, {
@@ -68,6 +69,7 @@ function FamilyCover({
         classification={family.classification}
         normalizeFont={inView}
       />
+      {footer}
     </Link>
   );
 }

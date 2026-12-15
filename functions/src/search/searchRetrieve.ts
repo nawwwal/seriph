@@ -2,6 +2,8 @@ import type { Firestore, QueryDocumentSnapshot } from "firebase-admin/firestore"
 import { getFirestore } from "firebase-admin/firestore";
 import { getOrCreateQueryEmbedding } from "./queryEmbeddingCache";
 import { analyzeQueryIntent } from "./queryIntent";
+import { loadOwnerVectorCatalog } from "./memoryVectorIndex";
+import { rankMemoryCatalog } from "./rrfScoring";
 import { applyStructuredFilters, isAliasFamily } from "./searchFilters";
 import { runExactLane, runVectorLane } from "./searchLanes";
 import { rankSearchDocs } from "./searchResults";
@@ -28,17 +30,6 @@ async function similarVector(db: Firestore, req: SearchRequest): Promise<number[
   return getOrCreateQueryEmbedding({ db, query: target });
 }
 
-function withQueryConstraints(req: SearchRequest, analyzed: ReturnType<typeof analyzeQueryIntent>): SearchRequest {
-  const filters = { ...req.filters };
-  if (!filters.classifications?.length && analyzed.inferredClass) {
-    filters.classifications = [analyzed.inferredClass];
-  }
-  if ((!filters.variable || filters.variable === "any") && filters.isVariable === undefined && analyzed.requiresVariable) {
-    filters.variable = "variable";
-  }
-  return { ...req, filters };
-}
-
 export async function retrieveSearchDocs(
   req: SearchRequest,
   normalizedQuery: string,
@@ -48,11 +39,38 @@ export async function retrieveSearchDocs(
 ): Promise<SearchResultItem[]> {
   const db = getFirestore();
   const analyzed = analyzeQueryIntent(normalizedQuery);
-  const constrainedReq = req.similarTo ? req : withQueryConstraints(req, analyzed);
-  const base = applyStructuredFilters(db.collection(FAMILIES_COLLECTION), constrainedReq);
+  const catalogPromise = loadOwnerVectorCatalog(db, req.filters?.ownerId);
+  const base = applyStructuredFilters(db.collection(FAMILIES_COLLECTION), req);
+
+  const [memoryCatalog, intent] = await Promise.all([catalogPromise, intentPromise]);
+  const effectiveIntent = intent ?? analyzed.intent;
+  const weights = weightsForIntent(req.similarTo ? "similar" : effectiveIntent);
+
+  if (memoryCatalog) {
+    const hasSimilar = req.similarTo
+      ? memoryCatalog.some((e) => e.id === req.similarTo || e.family.slug === req.similarTo)
+      : false;
+    const queryVector = req.similarTo
+      ? hasSimilar
+        ? null
+        : await similarVector(db, req)
+      : effectiveIntent === "name"
+        ? await (queryVectorPromise ?? Promise.resolve(null))
+        : await (queryVectorPromise ?? getOrCreateQueryEmbedding({ db, query: normalizedQuery }));
+
+    return rankMemoryCatalog({
+      entries: memoryCatalog,
+      normalizedQuery,
+      queryVector,
+      req,
+      topK,
+      weights,
+      inferredClass: analyzed.inferredClass,
+    });
+  }
+
   const exactPromise = normalizedQuery ? runExactLane(base, normalizedQuery, topK) : Promise.resolve([]);
-  const intent = (await intentPromise) ?? analyzed.intent;
-  const lanes: SearchVectorLane[] = req.similarTo ? ["image", "text"] : lanesForIntent(intent);
+  const lanes: SearchVectorLane[] = req.similarTo ? ["image", "text"] : lanesForIntent(effectiveIntent);
   const vector = req.similarTo
     ? await similarVector(db, req)
     : lanes.length
@@ -65,8 +83,9 @@ export async function retrieveSearchDocs(
     vectorDocsByLane,
     exactDocs: await exactPromise,
     normalizedQuery,
-    req: constrainedReq,
+    req,
     topK,
-    weights: weightsForIntent(req.similarTo ? "similar" : intent),
+    weights,
+    inferredClass: analyzed.inferredClass,
   });
 }

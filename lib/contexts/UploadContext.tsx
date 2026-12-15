@@ -67,7 +67,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     clientCancel.current = cancel; setIsClientUploading(true);
     return () => { if (clientCancel.current !== cancel) return; clientCancel.current = null; setIsClientUploading(false); };
   }, []);
-  const runner = useDurableUploadRunner({ user, setNotice, registerClientUpload, setSourceProgress, setSourcePreviews });
+  const runner = useDurableUploadRunner({ user, setNotice, registerClientUpload, setSourceProgress, setSourcePreviews, onFastCompleted: notifyCompleted });
   const cancelClientUpload = useCallback(() => { runner.cancel(); clientCancel.current?.(); }, [runner]);
   const openImport = useCallback(() => setIsImportOpen(true), []);
   const closeImport = useCallback(() => setIsImportOpen(false), []);

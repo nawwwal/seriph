@@ -1,3 +1,4 @@
+import { parseCatalogSort, type CatalogSort } from '@/lib/search/catalogSort';
 import { emptySearchFilters } from '@/lib/search/searchFilters';
 import type { SearchFilters, SearchStyleRange, SearchVariableFilter } from '@/models/search.models';
 
@@ -18,6 +19,10 @@ export function parseSearchFilters(params: URLSearchParams): SearchFilters {
   };
 }
 
+export function parseSearchSort(params: URLSearchParams, hasQuery: boolean): CatalogSort {
+  return parseCatalogSort(params.get('sort'), hasQuery ? 'relevance' : 'name-asc', hasQuery);
+}
+
 export function sameSearchFilters(left: SearchFilters, right: SearchFilters): boolean {
   return left.variable === right.variable
     && left.classifications.join('\0') === right.classifications.join('\0')
@@ -29,7 +34,11 @@ export function searchFiltersKey(filters: SearchFilters): string {
   return JSON.stringify(filters);
 }
 
-export function searchHref(query: string, filters: SearchFilters = emptySearchFilters): string {
+export function searchHref(
+  query: string,
+  filters: SearchFilters = emptySearchFilters,
+  sort?: CatalogSort,
+): string {
   const params = new URLSearchParams();
   const trimmed = query.trim();
   if (trimmed) params.set('q', trimmed);
@@ -37,6 +46,8 @@ export function searchHref(query: string, filters: SearchFilters = emptySearchFi
   for (const value of filters.moods) params.append('mood', value);
   for (const value of filters.styleRanges) params.append('styles', value);
   if (filters.variable !== 'any') params.set('variable', filters.variable);
+  const defaultSort = trimmed ? 'relevance' : 'name-asc';
+  if (sort && sort !== defaultSort) params.set('sort', sort);
   const text = params.toString();
   return text ? `/search?${text}` : '/search';
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import ElasticSlider from '@/components/ui/ElasticSlider';
+import { Slider } from '@/components/ui/Slider';
 
 interface TypePlaygroundRangeProps {
   id: string;
@@ -13,10 +13,9 @@ interface TypePlaygroundRangeProps {
   unit?: string;
   ariaValueText?: string;
   onChange: (value: number) => void;
-  /** Placed left of the value input (unit mode toggles). */
   valuePrefix?: ReactNode;
 }
 
 export default function TypePlaygroundRange(props: TypePlaygroundRangeProps) {
-  return <ElasticSlider {...props} />;
+  return <Slider {...props} />;
 }

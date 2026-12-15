@@ -48,13 +48,29 @@ export async function requestPlanFinalization(db: Firestore, ownerId: string, ba
 }
 
 async function claimPlanAssets(db: Firestore, plan: ImportPlan): Promise<boolean> {
-  for (const family of plan.families.filter((entry) => entry.clean)) for (const face of family.faces) for (const asset of face.assets) {
-    if (await isImportBatchCanceled(db, plan.ownerId, plan.batchId)) return false;
-    const result = await claimAsset(db, { ownerId: plan.ownerId, batchId: plan.batchId, itemId: asset.itemId,
-      sha256: asset.sha256, familyId: family.familyId, logicalFaceKey: face.logicalFaceKey, assetId: asset.assetId });
-    if (result.kind === "canceled") return false;
-    if (result.kind === "busy") throw new Error(`asset_claim_busy:${asset.itemId}`);
-  }
+  if (await isImportBatchCanceled(db, plan.ownerId, plan.batchId)) return false;
+  const targets = plan.families
+    .filter((entry) => entry.clean)
+    .flatMap((family) =>
+      family.faces.flatMap((face) =>
+        face.assets.map((asset) => ({ familyId: family.familyId, logicalFaceKey: face.logicalFaceKey, asset })),
+      ),
+    );
+  const results = await mapWithConcurrency(targets, 12, async ({ familyId, logicalFaceKey, asset }) => {
+    const result = await claimAsset(db, {
+      ownerId: plan.ownerId,
+      batchId: plan.batchId,
+      itemId: asset.itemId,
+      sha256: asset.sha256,
+      familyId,
+      logicalFaceKey,
+      assetId: asset.assetId,
+    });
+    return { result, itemId: asset.itemId };
+  });
+  if (results.some((entry) => entry.result.kind === "canceled")) return false;
+  const busy = results.find((entry) => entry.result.kind === "busy");
+  if (busy) throw new Error(`asset_claim_busy:${busy.itemId}`);
   return true;
 }
 

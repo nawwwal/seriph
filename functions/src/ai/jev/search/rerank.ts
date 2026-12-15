@@ -53,7 +53,7 @@ export async function rerankSearchResults(
     const judged = await evaluateSystemOne(
       { query, candidates: shortlist.map(compactHit) },
       questions,
-      { maxAttempts: 1, timeoutMs: 350 },
+      { maxAttempts: 1, timeoutMs: 750 },
     );
     const ranked = noulValue(judged, HAS_MATCH) > 0.5
       ? [...shortlist].sort((a, b) => {

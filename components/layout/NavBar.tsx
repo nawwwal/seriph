@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import ThemeSwitcher from '@/components/theme/ThemeSwitcher';
 import ProfileMenu from './ProfileMenu';
-import NavSearch from './NavSearch';
+import { NavSearchTypeahead } from '@/components/search/SearchTypeahead';
 import { useAuth } from '@/lib/contexts/AuthContext';
 import { useUploadActions } from '@/lib/contexts/UploadContext';
 import { Button } from '@/components/ui/Button';
@@ -32,7 +32,7 @@ export default function NavBar() {
             <Button onClick={openImport} size="nav">
               Import
             </Button>
-            {!hideNavSearch && <NavSearch />}
+            {!hideNavSearch && <NavSearchTypeahead />}
           </>
         ) : (
           <Link href="/" className="theme-focus-ring inline-flex items-center rounded-[var(--radius)]">
@@ -47,7 +47,7 @@ export default function NavBar() {
               Sign in
             </Link>
           ) : null}
-          <ThemeSwitcher />
+          <ThemeSwitcher side="bottom" />
         </div>
       </div>
     </nav>

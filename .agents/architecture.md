@@ -5,9 +5,8 @@
 > [models-and-stack.md](./models-and-stack.md); search/agent design is in
 > [search-and-agents.md](./search-and-agents.md).
 >
-> **As-built:** this target is implemented and live.
-> For exactly what shipped, the concrete schema, decisions, and deferred items,
-> see [implementation-status.md](./implementation-status.md).
+> **Implementation status:** see [implementation-status.md](./implementation-status.md)
+> for what is currently live in production vs. implemented on branch.
 
 ## Design tenets
 
@@ -73,18 +72,10 @@ stages**, not one synchronous call.
   axes, glyph count, OpenType features, script/character coverage, format.
 - **Family grouping:** normalize family names (`utils/normalize`) to a canonical
   family doc; loose files (Regular/Bold/Italic/variable) collapse into one family.
-- **Render specimen:** the new, important step. To analyze and to *multimodally
-  embed* a font, we render it to image(s) — a representative pangram plus a glyph
-  grid — server-side. This is what lets a model and an embedding model actually
-  *see* the type. (Render approach: headless/canvas/satori-style; TBD in build.)
-- **Multimodal analysis:** one structured call (see models-and-stack.md) produces
-  the enrichment JSON. Replaces the old visualAnalysis → webEnricher →
-  enrichedAnalysis → summary chain.
-- **Embed:** dual representation — the specimen *image* embedding (captures actual
-  appearance) and the enriched *text* embedding (captures described intent). Both
-  in one shared multimodal space so text queries can retrieve by appearance.
-- **Index:** store vectors on the Firestore doc; KNN over the collection with
-  metadata pre-filtering (see search-and-agents.md).
+- **Render specimen:** `renderFamilySpecimen` selects up to 3 distinct faces (`Regular`, `Bold`, `Italic`) via `selectSpecimenFaces` and renders a 3-column sheet via `renderFamilySpecimenSheet`, letting both the multimodal analyzer and embedding model *see* family weight/style range.
+- **Multimodal analysis:** one structured call (see [models-and-stack.md](models-and-stack.md)) produces classification, moods, voice, use-cases, and optical range, followed in parallel by JEV verify/label (`compose.ts`) and pairing hints (`analyzeFamily.ts`).
+- **Embed:** separate pure-visual specimen `image_vec` (without concatenating text) alongside `text_vec`, `mood_vec`, and `use_case_vec` (`2048`-dim full embeddings in Firestore; quantized to `512`-dim `Int8Array` MRL vectors in memory for fast owner-scoped search).
+- **Index:** store vectors on `fontfamilies/{familyId}` and bump `catalogSummaries/{ownerId}.libraryRevision` on family/enrichment mutations so search instances refresh their warm MRL index automatically.
 
 ## Data model (target shape)
 
@@ -102,11 +93,11 @@ stages**, not one synchronous call.
 
 ## What we keep from the current code
 
-- Firebase Storage + Firestore + Cloud Functions (gen2, asia-southeast1, nodejs22).
+- Firebase Storage + Firestore + Cloud Functions (gen2, `asia-southeast1`, `nodejs24`; `us-central1` for `searchFontsHttpUs`).
 - Deterministic parser (`functions/src/parser`).
 - Remote Config kill-switches & per-run metrics (`metrics_ai`).
 - Family normalization logic.
-- The Next.js front-end **as-is** (design is fixed).
+- Next.js 16 + `@ui-sdk/react` frontend (`https://seriph.naw.al`).
 
 ## What we collapse or retire
 
@@ -115,6 +106,12 @@ stages**, not one synchronous call.
 - Heavy web-scraping enrichment becomes optional grounding, not a core stage.
 - Vertex File Search–based hybrid search is retired in favor of native Firestore
   vector search, which is the current default (see search-and-agents.md).
+
+## Fast ingest & multi-style enrichment architecture
+
+- **Parallel durable stages:** `claimPlanAssets` (`finalizePlan.ts`), `applyFamilyTask`, `writePlannedAssets` (`concurrency: 8`, parallel original + WOFF2 GCS writes), and `writeArtifacts` run concurrently without per-item polling inside loops.
+- **Direct fast ingest (`ingestFontsFastHttp`):** Standard uploads (`<= 25` plain `.ttf/.otf/.woff/.woff2` files, `<= 25 MB` when `NEXT_PUBLIC_FAST_INGEST_URL` is configured) upload directly to `intake/{ownerId}/fast/...`, commit families in one pass via `ingestFont`, enqueue `enrichmentJobs`, and fall back automatically to durable Cloud Tasks (`runDurableUpload`) when unset or on `404`.
+- **Multi-weight specimen & pure visual vector:** `renderFamilySpecimen` selects up to 3 distinct faces (`Regular`, `Bold`, `Italic`) via `selectSpecimenFaces` and `renderFamilySpecimenSheet`; `embedImage` embeds pure visual imagery without concatenating `embeddingText`, while `composeEnrichment` and `pairFamilyWithJev` execute concurrently with embedding writes.
 
 ## Deployment & environments
 

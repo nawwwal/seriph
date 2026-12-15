@@ -28,13 +28,14 @@ export async function writeArtifacts(params: {
   const bucket = getStorage().bucket(publicBucketName());
 
   const origStoragePath = originalPath(slug, version, origFilename);
-  await bucket.file(origStoragePath).save(fileBuffer, {
-    resumable: false,
-    contentType: contentType || `font/${origExt}`,
-    metadata: { cacheControl: IMMUTABLE },
-  });
-
-  const woff2 = await toWoff2(fileBuffer, format);
+  const [, woff2] = await Promise.all([
+    bucket.file(origStoragePath).save(fileBuffer, {
+      resumable: false,
+      contentType: contentType || `font/${origExt}`,
+      metadata: { cacheControl: IMMUTABLE },
+    }),
+    toWoff2(fileBuffer, format),
+  ]);
   let servedFilename = woff2Filename;
   let servedStoragePath = servedPath(slug, version, woff2Filename);
   if (woff2) {

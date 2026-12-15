@@ -3,8 +3,8 @@
 }
 
 .theme-focus-ring:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .theme-shadow-sm {

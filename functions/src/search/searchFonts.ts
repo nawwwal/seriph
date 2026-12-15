@@ -51,8 +51,11 @@ export async function searchFonts(req: SearchRequest): Promise<{ results: Search
     queryVectorPromise,
   );
   const interpreted = await interpretedPromise;
-  const results = await rerankSearchResults(normalizedQuery, interpreted.intent ?? localIntent, ranked, req.debug)
-    .catch(() => ranked);
+  const topExact = ranked[0]?.scoreBreakdown?.exact ?? 0;
+  const results = topExact >= 0.9
+    ? ranked
+    : await rerankSearchResults(normalizedQuery, interpreted.intent ?? localIntent, ranked, req.debug)
+      .catch(() => ranked);
   logger.info("search complete", { results: results.length, totalMs: Date.now() - totalStarted });
   return { results };
 }

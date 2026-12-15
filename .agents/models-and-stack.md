@@ -53,24 +53,13 @@
 - Note: keep image-embedding and text-embedding as *separate stored vectors* so we
   can weight them independently at query time.
 
-## Layer 3 — Vector store & search
+## Layer 3 — Vector store & hybrid search
 
-**Default: Firestore native vector search (`FieldValue.vector()` + KNN).**
+**Default: Warm 512-dim quantized Int8 MRL index in memory (`<= 2,500` families per owner) + Firestore native `2048`-dim vector search (`FieldValue.vector()` + `findNearest`) fallback.**
 
-- Why: our data already lives in Firestore. Native vector search means **no second
-  datastore, no sync** — store the embedding on the same doc as the font and run
-  KNN with metadata pre-filtering (e.g. restrict to serif, to an owner, to scripts
-  containing Cyrillic) before the nearest-neighbor scan.
-- The catch: Firestore KNN is **brute-force O(n)** — great up to ~10–20k
-  embeddings, then it slows. For a *personal font collection* (hundreds to low
-  thousands of faces) this is comfortably the right call, and pre-filtering extends
-  the runway.
-- Switch if: the library grows past tens of thousands of vectors or needs
-  sub-millisecond search at scale — **Vertex AI Vector Search (ScaNN)** searches
-  billions in milliseconds and is the natural Google-ecosystem scale path.
-- Also available: the **Firebase "Vector Search with Firestore" extension**
-  (Genkit-based) auto-embeds on document write — worth evaluating to remove
-  glue code, vs. embedding explicitly in our own function.
+- Why: Font data already lives in Firestore (`2048`-dim flat vector indexes for `text_vec`, `mood_vec`, `use_case_vec`, and pure visual `image_vec` — no second vector DB to sync). For typical personal collections (`<= 2,500` families), `searchFontsHttpUs` caches `512`-dim Matryoshka (`Int8Array`) slices in memory keyed on `catalogSummaries/{ownerId}.libraryRevision` and fuses all four lanes + exact name matches via Weighted Reciprocal Rank Fusion (`RRF_K = 40`).
+- Larger collections (`> 2,500` families) fall back cleanly to Firestore `findNearest` with the same RRF ranker.
+- Switch at massive multi-tenant scale: **Vertex AI Vector Search (ScaNN)** if an owner library outgrows brute-force scanning.
 
 ## Layer 4 — Hybrid retrieval
 
@@ -84,10 +73,7 @@ Semantic vector search alone is wrong for exact lookups ("show me Helvetica",
 
 ## Layer 5 — Specimen rendering
 
-Needed so models and embeddings can *see* the font. Server-side render of a
-representative pangram + glyph grid to image(s). Implementation (headless browser,
-canvas, or satori-style SVG→PNG) is a build-time decision; the requirement is a
-deterministic, repeatable specimen image per font/weight.
+Deterministic multi-style PNG sheets rendered server-side (`@napi-rs/canvas` via `renderFamilySpecimenSheet`) using up to three distinct faces (`Regular`, `Bold`, `Italic`) so multimodal analysis and pure visual `image_vec` embeddings see real proportions, contrast, and italic posture.
 
 ## Cross-cutting
 

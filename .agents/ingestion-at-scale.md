@@ -1,81 +1,37 @@
-# Durable Ingestion + Upload Status
+# Fast & Durable Ingestion + Upload Status
 
-How Seriph ingests a real "attic" of fonts (loose files, zips, nested folders)
-through durable import batches and how status is modeled and surfaced. Read
-before touching the upload journey, import state machine, or Storage triggers.
+How Seriph ingests fonts (loose files, folders, and zips) cleanly without
+blocking UI visibility on AI enrichment.
 
-## Durable import pipeline
+## Two-tier ingestion path
 
-```
-Client walks files and creates one durable import batch.
-        ↓ register sources, seal batch, upload to intake/{ownerId}/{batchId}/{sourceId}/{filename}
-confirmFinalizedImportSource  (onObjectFinalized, registered source path)
-        ↓ enqueue durable archive/parse/plan/apply tasks
-importTaskWorker → dispatches idempotent stages → canonical catalogue mutations
-        ↓
-queueEnrichmentJob → Cloud Task → importTaskWorker → enrich canonical families
-```
+Seriph picks the fastest safe upload lane per drop:
 
-Why recursive: extracted entries re-enter `intake/**`, so nested zips and deep
-folders fall out structurally — no special cases.
+1. **Fast direct ingest (`ingestFontsFastHttp`, when `NEXT_PUBLIC_FAST_INGEST_URL` is configured):**
+   - Used for direct drops of plain font files (`.ttf`, `.otf`, `.woff`, `.woff2`, no archives) up to `25` files and `25 MB` total.
+   - Client (`lib/imports/fastUploadRunner.ts`) uploads fonts directly to `intake/{ownerId}/fast/...` (concurrency `4`), calls `ingestFontsFastHttp` (`ingestBatchFast.ts`), commits canonical families in one HTTP round-trip, and enqueues async `enrichmentJobs`.
+   - Falls back transparently to durable ingestion if `NEXT_PUBLIC_FAST_INGEST_URL` is unset, unreachable, or returns `404`.
+2. **Durable Cloud Tasks pipeline (`confirmFinalizedImportSource` → `importTaskWorker`):**
+   - Handles `.zip` archives, nested folders, large drops (`> 25` files / `> 25 MB`), and fast-path fallback.
+   - Client walks dropped folders/zips (`utils/walkDirectoryEntries.ts`), creates one sealed import batch via `/api/v1/import-batches/**`, and uploads sources to `intake/{ownerId}/{batchId}/{sourceId}/{filename}`.
+   - Storage `onObjectFinalized` (`confirmFinalizedImportSource`) validates finalized intake objects and enqueues Cloud Tasks for `importTaskWorker`.
+   - Parallel stage workers: `claimPlanAssets` (`finalizePlan.ts`, concurrency `12`), `applyFamilyTask` (concurrency `12`), `writePlannedAssets` (concurrency `8` with parallel original + WOFF2 writes), and `writeArtifacts`.
+   - `queueSourceExpiry`, `queueBatchRecovery`, and `queueEnrichmentJob` schedule idempotent delayed Cloud Tasks without Cloud Scheduler.
 
-### Key files
-- Client walk: `utils/walkDirectoryEntries.ts` (drag-drop entries API +
-  `webkitdirectory` input → `WalkedFile[]` with relative paths).
-- Durable upload: `lib/hooks/useDurableBatchUpload.ts` (registers, seals,
-  uploads with persisted source IDs, and drives live progress).
-- Dropzone folder support: `components/ui/Dropzone.tsx` (`allowFolders`,
-  `onFilesWalked`).
-- Batch/source APIs: `app/api/v1/import-batches/**` and
-  `lib/imports/importBatchApi.ts`.
-- Reconciler: `functions/src/imports/reconcile/**` and
-  `functions/src/imports/tasks/**`.
-- Durable archive worker: `functions/src/imports/archiveWorker/**`.
+## Upload/analysis state machine
 
-## Upload/analysis state machine (single source of truth)
+- **Upload:** `pending → uploading → uploaded` (`failed` / `canceled`), driven by `lib/contexts/UploadContext.tsx` and `lib/hooks/useImportBatchFeed.ts`.
+- **Analysis:** `not_started → queued → analyzing → enriching → complete` (`error` / `quarantined`). Enrichment runs asynchronously and never delays family cards on the shelf.
 
-The durable import batch feed is the source of truth; the legacy `status` field
-is no longer used for display.
-- **Upload:** `pending → uploading → uploaded` (+ `failed`/`canceled`), with a
-  client-driven `uploadProgress` 0-100.
-- **Analysis:** `not_started → queued → analyzing → enriching → complete`
-  (+ `error`/`quarantined`).
+## User-facing import surface
 
-`lib/contexts/UploadContext.tsx` owns the global upload state and client
-progress map. `lib/hooks/useImportBatchFeed.ts` drives the realtime batch feed
-with the API as its fallback, mapping durable `ImportBatchSummary` records and
-their upload, planning, and enrichment phases. Enrichment is a separate batch
-lane and never blocks catalogue visibility.
+- `ImportOverlay` (`UploadSurface`, `ImportOptionsModal`, and `UploadTray`) owns app-wide file/folder/zip drag-and-drop and upload feedback.
+- Active uploads guard against accidental mid-flight double drops with a clean info toast (`lib/ui/toast.ts`).
+- `UploadTray` uses `@ui-sdk/react/popover` (`Escape` and outside-click dismissal) + `@ui-sdk/react/progress` and renders only user-meaningful information: file upload counts, clickable added family links, cancel, and plain-English retryable failure messages (no backend attempt counts, lineage levels, or internal pipeline labels).
 
-Source registration and active batch writes schedule idempotent delayed Cloud
-Tasks through `queueSourceExpiry` and `queueBatchRecovery`. The private
-`importTaskWorker` handles their HTTP callbacks. A callback checks the current
-Firestore document version before changing it, so old timers are harmless.
+## Operational notes
 
-## Global import surface
-
-- `lib/contexts/UploadContext.tsx` (`UploadProvider`, wired in `app/layout.tsx`
-  inside `AuthProvider`) owns the live ingest snapshot, the client progress map,
-  active count, import picker state, and cancellation handle. It replaces
-  route-local snapshot listeners and upload state.
-- `components/upload/ImportOverlay.tsx` mounts `UploadSurface`, the compact
-  picker, and one bottom `UploadTray`. Dragging files anywhere starts a durable
-  import. The tray shows plain phases, progress, cancel, and actionable failures;
-  the shelf, sidebar, and footer do not duplicate that state.
-
-## Deploy / ops notes (required for Part B to run)
-- Deploy source finalization, `importTaskWorker`, and the three Firestore queue
-  triggers (gen2, `asia-southeast1`).
-- Storage rules must allow authed users to write `intake/**` (resumable client
-  uploads). Confirm/extend `storage.rules`.
-- Add Remote Config key `intake_bucket_path` (default `intake`) if overriding.
-- `confirmFinalizedImportSource` validates finalized intake objects and enqueues
-  canonical work for `importTaskWorker`. `queueSourceExpiry` schedules expiry
-  callbacks, and `queueBatchRecovery` dispatches pending batch work immediately
-  while scheduling recovery for active batches.
-- Deploy the current `firestore.indexes.json` entries for `importBatches`,
-  `sources`, `families`, `items`, and the top-level `fontfamilies` vector
-  queries. Vector definitions belong in `indexes`, not `fieldOverrides`.
-- **Deferred:** Cloud Run job for zips > 150MB (currently skipped + ledgered
-  `oversized`) and separate enrichment queue rate controls. Event callbacks
-  currently share the private `seriph-import` Cloud Tasks queue.
+- Cloud Functions runtime: gen2, `nodejs24`, `asia-southeast1` (`seriph-import` Cloud Tasks queue).
+- Required Storage rules: authenticated users may write under `intake/**`.
+- Relevant Remote Config keys (`functions/src/config/rcKeyNames.ts`): `durable_import_enabled`, `intake_bucket_path`, `import_max_source_bytes`, `import_archive_max_*`, and `enrichment_retry_seconds`.
+- Current size ceiling for inline archive expansion is governed by `import_inline_zip_bytes` (default `150 MiB`); oversized entries are skipped cleanly with an understandable failure status.

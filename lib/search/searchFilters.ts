@@ -3,11 +3,18 @@ import type { SearchFacetOption, SearchFacets, SearchFilters, SearchResultItem, 
 
 export const emptySearchFilters: SearchFilters = { classifications: [], moods: [], styleRanges: [], variable: 'any' };
 
+export const STYLE_RANGE_LABELS: Record<SearchStyleRange, string> = {
+  '1': '1 style',
+  '2-4': '2-4 styles',
+  '5-8': '5-8 styles',
+  '9+': '9+ styles',
+};
+
 const styleRanges: Record<SearchStyleRange, { label: string; min: number; max: number }> = {
-  '1': { label: 'Single', min: 1, max: 1 },
-  '2-4': { label: '2-4 styles', min: 2, max: 4 },
-  '5-8': { label: '5-8 styles', min: 5, max: 8 },
-  '9+': { label: '9+ styles', min: 9, max: Number.POSITIVE_INFINITY },
+  '1': { label: STYLE_RANGE_LABELS['1'], min: 1, max: 1 },
+  '2-4': { label: STYLE_RANGE_LABELS['2-4'], min: 2, max: 4 },
+  '5-8': { label: STYLE_RANGE_LABELS['5-8'], min: 5, max: 8 },
+  '9+': { label: STYLE_RANGE_LABELS['9+'], min: 9, max: Number.POSITIVE_INFINITY },
 };
 
 function inStyleRanges(count: number, ranges: SearchStyleRange[]): boolean {
@@ -22,7 +29,7 @@ export function matchesSearchFilters(item: SearchResultItem, filters: SearchFilt
   if (filters.variable === 'variable' && !item.isVariable) return false;
   if (filters.variable === 'static' && item.isVariable) return false;
   if (filters.classifications.length && !filters.classifications.includes(item.classification)) return false;
-  if (filters.moods.length && !filters.moods.every((mood) => item.moods?.includes(mood))) return false;
+  if (filters.moods.length && !filters.moods.some((mood) => item.moods?.includes(mood))) return false;
   return inStyleRanges(item.styleCount, filters.styleRanges);
 }
 

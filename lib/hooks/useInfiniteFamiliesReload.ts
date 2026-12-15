@@ -61,6 +61,7 @@ export function useInfiniteFamiliesReload(args: ReloadArgs) {
     const tokenPromise = user.getIdToken();
     const getIdToken = () => tokenPromise;
     const eagerFirstPage = cached ? null : fetchFamilyPage({ getIdToken, cursor: null, signal: controller.signal });
+    eagerFirstPage?.catch(() => undefined);
 
     const persisted = await readPersistentShelfCache(user.uid);
     if (requestId.current !== id) return;

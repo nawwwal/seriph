@@ -2,19 +2,14 @@
 
 import { Button } from '@/components/ui/Button';
 
-/** A labelled, truncated value with a copy-to-clipboard button. */
 export default function CopyRow({
   label,
   value,
-  copyKey,
-  copied,
   onCopy,
 }: {
   label: string;
   value: string;
-  copyKey: string;
-  copied: string | null;
-  onCopy: (value: string, key: string) => void;
+  onCopy: (value: string) => void;
 }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex">
@@ -27,10 +22,11 @@ export default function CopyRow({
       </code>
       <Button
         type="button"
-        onClick={() => onCopy(value, copyKey)}
+        onClick={() => onCopy(value)}
         size="copy"
+        aria-label={`Copy ${label}`}
       >
-        {copied === copyKey ? 'Copied' : 'Copy'}
+        Copy
       </Button>
     </div>
   );

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import HomeHeaderSearch from '@/components/home/HomeHeaderSearch';
+import { HeaderSearchTypeahead } from '@/components/search/SearchTypeahead';
 import ShellFilterRail from '@/components/layout/ShellFilterRail';
 import AppShellLogoLink from '@/components/layout/AppShellLogoLink';
 import {
@@ -47,7 +47,7 @@ export default function ScrollableRailAppShell({
           move={move}
         >
           <MotionSlot show id="header-search" className="relative min-w-0 flex-1">
-            <HomeHeaderSearch />
+            <HeaderSearchTypeahead />
           </MotionSlot>
         </MotionHeader>
         <MotionCanvas

@@ -7,7 +7,7 @@ import { buildSemanticSearchCacheKey, readPersistentSemanticSearch, writePersist
 import { searchFiltersKey } from '@/lib/search/searchFilterUrl';
 import type { SearchFilters, SearchResultItem } from '@/models/search.models';
 
-const REMOTE_SEARCH_DEBOUNCE_MS = 220;
+const REMOTE_SEARCH_DEBOUNCE_MS = 140;
 
 interface SemanticSearchState {
   query: string;
@@ -23,7 +23,13 @@ function abortError(error: unknown): boolean {
   return (error instanceof DOMException || error instanceof Error) && error.name === 'AbortError';
 }
 
-export function useSemanticFontSearch(query: string, user: User | null, filters: SearchFilters, libraryRevision: number) {
+export function useSemanticFontSearch(
+  query: string,
+  user: User | null,
+  filters: SearchFilters,
+  libraryRevision: number,
+  immediate = false,
+) {
   const [state, setState] = useState<SemanticSearchState | null>(null);
   const filtersKey = searchFiltersKey(filters);
 
@@ -34,7 +40,7 @@ export function useSemanticFontSearch(query: string, user: User | null, filters:
     const controller = new AbortController();
     const searchUser = user;
     const cacheKey = buildSemanticSearchCacheKey({ libraryRevision, query, filters });
-    const timer = window.setTimeout(() => {
+    const runSearch = () => {
       if (!isActive) return;
       setState({ query, userId: searchUser.uid, filtersKey, libraryRevision, results: [], error: null, loading: true });
       readPersistentSemanticSearch(searchUser.uid, cacheKey)
@@ -59,14 +65,16 @@ export function useSemanticFontSearch(query: string, user: User | null, filters:
             loading: false,
           });
         });
-    }, REMOTE_SEARCH_DEBOUNCE_MS);
+    };
+    const timer = immediate ? undefined : window.setTimeout(runSearch, REMOTE_SEARCH_DEBOUNCE_MS);
+    if (immediate) runSearch();
 
     return () => {
       isActive = false;
       controller.abort();
-      window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [filters, filtersKey, libraryRevision, query, user]);
+  }, [filters, filtersKey, immediate, libraryRevision, query, user]);
 
   return query.length < 3 || !user ? null : state;
 }

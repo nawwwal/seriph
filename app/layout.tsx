@@ -1,25 +1,25 @@
-import type { Metadata } from "next";
-import { League_Spartan } from "next/font/google";
-import "./globals.css";
-import Script from "next/script";
-import DevOverlays from "@/components/dev/DevOverlays";
-import { ThemeProvider } from "@/components/theme/ThemeProvider";
-import AppFrame from "@/components/layout/AppFrame";
-import { AuthProvider } from "@/lib/contexts/AuthContext";
-import { UploadProvider } from "@/lib/contexts/UploadContext";
-import ImportOverlay from "@/components/upload/ImportOverlay";
-import FirebasePerformance from "@/components/monitoring/FirebasePerformance";
+import type { Metadata } from 'next';
+import { League_Spartan } from 'next/font/google';
+import './globals.css';
+import Script from 'next/script';
+import DevOverlays from '@/components/dev/DevOverlays';
+import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import AppFrame from '@/components/layout/AppFrame';
+import { SeriphToastRegion } from '@/components/ui/ToastRegion';
+import { AuthProvider } from '@/lib/contexts/AuthContext';
+import { UploadProvider } from '@/lib/contexts/UploadContext';
+import ImportOverlay from '@/components/upload/ImportOverlay';
+import FirebasePerformance from '@/components/monitoring/FirebasePerformance';
 
 const leagueSpartan = League_Spartan({
-  // Variable wght axis — theme roller interpolates weight continuously.
   weight: 'variable',
   subsets: ['latin'],
   variable: '--font-league-spartan',
 });
 
 export const metadata: Metadata = {
-  title: "Seriph",
-  description: "A no-fuss library to browse, test, and tidy your type.",
+  title: 'Seriph',
+  description: 'A no-fuss library to browse, test, and tidy your type.',
 };
 
 export default function RootLayout({
@@ -27,7 +27,7 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const isDevelopment = process.env.NODE_ENV === "development";
+  const isDevelopment = process.env.NODE_ENV === 'development';
   const enableReactGrab =
     process.env.NEXT_PUBLIC_ENABLE_REACT_GRAB === 'true' ||
     process.env.NEXT_PUBLIC_ENABLE_REACT_GRAB === '1';
@@ -61,11 +61,10 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <UploadProvider>
-              <AppFrame>
-                {children}
-              </AppFrame>
+              <AppFrame>{children}</AppFrame>
               {isDevelopment && <DevOverlays />}
               <ImportOverlay />
+              <SeriphToastRegion />
             </UploadProvider>
           </AuthProvider>
         </ThemeProvider>

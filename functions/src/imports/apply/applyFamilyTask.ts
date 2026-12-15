@@ -41,10 +41,11 @@ async function reviewTask(db: Firestore, ownerId: string, batchId: string, planV
 }
 
 export async function applyFamilyTask(payload: ImportTaskPayload, deps: ApplyFamilyTaskDependencies): Promise<ApplyFamilyResult> {
-  if (payload.kind !== "apply_family" || payload.planVersion === undefined) return { kind: "failed", retryable: false, errorCode: "plan_version_missing" };
+  const planVersion = payload.planVersion;
+  if (payload.kind !== "apply_family" || planVersion === undefined) return { kind: "failed", retryable: false, errorCode: "plan_version_missing" };
   if (await isImportBatchCanceled(deps.db, payload.ownerId, payload.batchId)) return { kind: "failed", retryable: false, errorCode: "batch_canceled" };
   const batch = importBatchRef(deps.db, payload.ownerId, payload.batchId);
-  const planSnap = await batch.collection("plans").doc(String(payload.planVersion)).get();
+  const planSnap = await batch.collection("plans").doc(String(planVersion)).get();
   if (!planSnap.exists) return { kind: "failed", retryable: true, errorCode: "plan_missing" };
   const stored = planSnap.data() as ImportPlan;
   const plan: ImportPlan = {
@@ -52,43 +53,46 @@ export async function applyFamilyTask(payload: ImportTaskPayload, deps: ApplyFam
     items: stored.items, families: stored.families, reviewItems: stored.reviewItems, contentHash: stored.contentHash,
   };
   const family = plan.families.find((entry) => entry.familyId === payload.resourceId);
-  if (!family) return reviewTask(deps.db, payload.ownerId, payload.batchId, payload.planVersion, payload.resourceId, "family_missing");
-  const taskSnap = await batch.collection("plans").doc(String(payload.planVersion)).collection("applyTasks").doc(payload.resourceId).get();
+  if (!family) return reviewTask(deps.db, payload.ownerId, payload.batchId, planVersion, payload.resourceId, "family_missing");
+  const taskSnap = await batch.collection("plans").doc(String(planVersion)).collection("applyTasks").doc(payload.resourceId).get();
   const expectedFamilyVersions = (planSnap.data() as { expectedFamilyVersions?: Record<string, unknown> }).expectedFamilyVersions;
   const planned = expectedFamilyVersions?.[payload.resourceId];
   const taskExpected = taskSnap.data()?.expectedFamilyVersion;
   if (!Number.isSafeInteger(planned) || (planned as number) < 0 || taskExpected !== planned) {
-    return reviewTask(deps.db, payload.ownerId, payload.batchId, payload.planVersion, payload.resourceId, "expected_version_missing");
+    return reviewTask(deps.db, payload.ownerId, payload.batchId, planVersion, payload.resourceId, "expected_version_missing");
   }
   const plannedAssets = family.faces.flatMap((face) => face.assets.map((asset) => ({ asset, logicalFaceKey: face.logicalFaceKey })));
-  const loaded = await mapBounded(plannedAssets, 4, async ({ asset, logicalFaceKey }) => {
+  const loaded = await mapBounded(plannedAssets, 12, async ({ asset, logicalFaceKey }) => {
     const [claimSnap, itemSnap] = await Promise.all([assetClaimRef(deps.db, payload.ownerId, asset.sha256).get(), batch.collection("items").doc(asset.itemId).get()]);
     const item = itemSnap.data();
     const source = item?.sourceId ? await batch.collection("sources").doc(String(item.sourceId)).get() : null;
     return { asset, logicalFaceKey, data: claimSnap.data() as Record<string, any> | undefined, item, sourcePath: item?.stagingPath ?? source?.data()?.storagePath };
   });
   const conflict = loaded.find((entry) => entry.data?.status === "committed" && (entry.data.familyId !== family.familyId || entry.data.logicalFaceKey !== entry.logicalFaceKey));
-  if (conflict) return reviewTask(deps.db, payload.ownerId, payload.batchId, payload.planVersion, payload.resourceId, "asset_claim_identity_conflict");
-  const claims: PlannedAssetClaim[] = [];
-  for (const entry of loaded) {
+  if (conflict) return reviewTask(deps.db, payload.ownerId, payload.batchId, planVersion, payload.resourceId, "asset_claim_identity_conflict");
+  const resolved = await mapBounded(loaded, 12, async (entry) => {
     let data = entry.data;
     if (data?.status === "committed") {
       const reused = await reuseCommittedAsset(deps.db, { ownerId: payload.ownerId, batchId: payload.batchId, itemId: entry.asset.itemId,
         sha256: entry.asset.sha256, familyId: family.familyId, logicalFaceKey: entry.logicalFaceKey, assetId: String(data.assetId ?? "") });
-      if (reused.kind === "conflict") return reviewTask(deps.db, payload.ownerId, payload.batchId, payload.planVersion, payload.resourceId, "asset_claim_identity_conflict");
-      if (reused.kind === "canceled") return { kind: "failed", retryable: false, errorCode: "batch_canceled" };
-      if (reused.kind === "busy") return { kind: "failed", retryable: true, errorCode: "asset_claim_busy" };
-      if (reused.kind === "not_committed") return { kind: "failed", retryable: true, errorCode: "asset_claim_state_changed" };
+      if (reused.kind === "conflict") return { error: await reviewTask(deps.db, payload.ownerId, payload.batchId, planVersion, payload.resourceId, "asset_claim_identity_conflict") };
+      if (reused.kind === "canceled") return { error: { kind: "failed" as const, retryable: false, errorCode: "batch_canceled" } };
+      if (reused.kind === "busy") return { error: { kind: "failed" as const, retryable: true, errorCode: "asset_claim_busy" } };
+      if (reused.kind === "not_committed") return { error: { kind: "failed" as const, retryable: true, errorCode: "asset_claim_state_changed" } };
       data = { ...data, ...entry.asset, assetId: reused.assetId, claimId: `${payload.batchId}:${entry.asset.itemId}`, status: "leased" };
     }
-    claims.push({
+    const claim: PlannedAssetClaim = {
       ...(data as PlannedAssetClaim),
       sourcePath: entry.sourcePath,
       originalName: data?.originalName ?? entry.item?.filename ?? entry.item?.originalName,
       sourceId: typeof entry.item?.sourceId === "string" ? entry.item.sourceId : undefined,
       fontMetadata: entry.item?.fontMetadata && typeof entry.item.fontMetadata === "object" ? entry.item.fontMetadata : undefined,
-    });
-  }
+    };
+    return { claim };
+  });
+  const firstError = resolved.find((entry): entry is { error: ApplyFamilyResult } => "error" in entry && Boolean(entry.error));
+  if (firstError) return firstError.error;
+  const claims = resolved.map((entry) => (entry as { claim: PlannedAssetClaim }).claim);
   if (await isImportBatchCanceled(deps.db, payload.ownerId, payload.batchId)) return { kind: "failed", retryable: false, errorCode: "batch_canceled" };
   return applyFamilyPlan({ plan, familyId: payload.resourceId, expectedVersion: planned as number, claims }, {
     db: deps.db, enqueueEnrichment: deps.enqueueEnrichment,

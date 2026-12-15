@@ -1,9 +1,10 @@
-/* Import theme variables and utilities */
+@import '@ui-sdk/core/layer.css';
+
 @import '../styles/themes.css';
+@import '../styles/ui-sdk-theme.css';
 @import '../styles/utilities.css';
 @import '../styles/utilities-slider.css';
 @import '../styles/utilities-scrollbar.css';
-/* Shell motion is Framer; settle staggers remain CSS */
 @import '../styles/view-transitions-settle.css';
 @import '../styles/responsive-shell.css';
 
