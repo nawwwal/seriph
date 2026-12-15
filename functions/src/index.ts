@@ -23,7 +23,7 @@ export const { searchFontsHttpUs, css2, serveFont } = loadTriggers(
   ["searchFontsHttpUs", "css2", "serveFont"],
   () => require("./triggers/serve") as typeof import("./triggers/serve.js")
 );
-export const { confirmFinalizedImportSource, importTaskWorker } = loadTriggers(
-  ["confirmFinalizedImportSource", "importTaskWorker"],
+export const { confirmFinalizedImportSource, importTaskWorker, ingestFontsFastHttp } = loadTriggers(
+  ["confirmFinalizedImportSource", "importTaskWorker", "ingestFontsFastHttp"],
   () => require("./triggers/imports") as typeof import("./triggers/imports.js")
 );

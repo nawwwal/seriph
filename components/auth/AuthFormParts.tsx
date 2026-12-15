@@ -1,7 +1,9 @@
 'use client';
 
+import { Field, FieldLabel } from '@ui-sdk/react/field';
 import { ArrowLeft, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { PasswordField } from '@/components/ui/PasswordField';
 import { TextInput } from '@/components/ui/TextInput';
 
 export type AuthMode = 'sign-in' | 'create-account' | 'reset-password';
@@ -25,8 +27,8 @@ export function AuthFields(props: AuthFieldsProps) {
   const SubmitIcon = props.SubmitIcon;
   return (
     <>
-      <label className="block">
-        <span className="block uppercase text-xs font-bold opacity-70 mb-2">Email</span>
+      <Field className="block" invalid={Boolean(props.error)}>
+        <FieldLabel className="block uppercase text-xs font-bold opacity-70 mb-2">Email</FieldLabel>
         <TextInput
           type="email"
           value={props.email}
@@ -35,20 +37,18 @@ export function AuthFields(props: AuthFieldsProps) {
           size="form"
           required
         />
-      </label>
+      </Field>
       {needsPassword && (
-        <label className="block">
-          <span className="block uppercase text-xs font-bold opacity-70 mb-2">Password</span>
-          <TextInput
-            type="password"
+        <Field className="block" invalid={Boolean(props.error)}>
+          <FieldLabel className="block uppercase text-xs font-bold opacity-70 mb-2">Password</FieldLabel>
+          <PasswordField
             value={props.password}
-            onChange={(event) => props.setPassword(event.target.value)}
+            onValueChange={props.setPassword}
             autoComplete={props.mode === 'create-account' ? 'new-password' : 'current-password'}
-            size="form"
             required
             minLength={8}
           />
-        </label>
+        </Field>
       )}
       {props.error && <p className="rule px-3 py-2 text-sm font-bold text-[var(--danger)]" role="alert">{props.error}</p>}
       {props.notice && <p className="rule px-3 py-2 text-sm font-bold text-[var(--success)]" role="status">{props.notice}</p>}

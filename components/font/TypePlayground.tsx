@@ -1,18 +1,19 @@
 'use client';
 
 import type { RefObject } from 'react';
-import type { FontFamily } from '@/models/font.models';
+import { toast } from '@/lib/ui/toast';
 import { quoteCssFontFamily } from '@/lib/utils/cssFont';
+import type { FontFamily } from '@/models/font.models';
 import { useOptionalFamilyDetail } from './FamilyDetailContext';
 import TypePlaygroundActions from './TypePlaygroundActions';
 import TypePlaygroundControls from './TypePlaygroundControls';
 import TypePlaygroundEditor from './TypePlaygroundEditor';
 import TypePlaygroundStyleSelect from './TypePlaygroundStyleSelect';
+import { copyTextWithFallback } from './typePlaygroundCopy';
+import { useTypePlayground } from './typePlaygroundHooks';
 import { buildVariationSettings, isItalicFace, serializePlaygroundCss } from './typePlaygroundModel';
 import { resetFaceState } from './typePlaygroundState';
 import { letterSpacingCss, lineHeightCss } from './typePlaygroundUnits';
-import { copyTextWithFallback } from './typePlaygroundCopy';
-import { useTypePlayground } from './typePlaygroundHooks';
 
 interface TypePlaygroundProps {
   family: FontFamily;
@@ -21,7 +22,10 @@ interface TypePlaygroundProps {
 
 export default function TypePlayground({ family, testerRef }: TypePlaygroundProps) {
   const ctx = useOptionalFamilyDetail();
-  const pg = useTypePlayground(family, ctx ? { selectedFaceId: ctx.state.selectedFaceId, onSelectFace: ctx.actions.selectFace } : undefined);
+  const pg = useTypePlayground(
+    family,
+    ctx ? { selectedFaceId: ctx.state.selectedFaceId, onSelectFace: ctx.actions.selectFace } : undefined,
+  );
   const { selectedFace, faceState, axes, fonts } = pg;
 
   if (!selectedFace || !faceState) return null;
@@ -38,16 +42,18 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
 
   const copyCss = async () => {
     const css = serializePlaygroundCss({ familyName: family.name, face: selectedFace, state: faceState });
-    pg.flashCopyLabel(await copyTextWithFallback(css));
+    const ok = await copyTextWithFallback(css);
+    if (ok) toast.success('Copied CSS');
+    else toast.error('Could not copy CSS');
   };
 
   return (
-    <div ref={testerRef} className="mt-8">
+    <div id="type-playground" ref={testerRef} className="mt-8 scroll-mt-4">
+      {pg.fixedRegistration && <style id={pg.fixedRegistration.styleId}>{pg.fixedRegistration.rule}</style>}
       <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
         <TypePlaygroundStyleSelect fonts={fonts} value={selectedFace.id} onChange={pg.selectFace} />
         <div className="ml-auto">
           <TypePlaygroundActions
-            copyLabel={pg.copyLabel}
             onReset={() => pg.patchFace(resetFaceState(selectedFace, family.name))}
             onCopy={() => void copyCss()}
           />

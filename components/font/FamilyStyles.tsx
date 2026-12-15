@@ -1,10 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { FontFamily, Font as FontVariant } from '@/models/font.models';
 import StyleCard from './StyleCard';
 import { isItalicFace } from './typePlaygroundState';
-import { Button } from '@/components/ui/Button';
 
 const FILTERS = ['All', 'Regular', 'Bold', 'Italic'] as const;
 type StyleFilter = typeof FILTERS[number];
@@ -20,18 +20,16 @@ function matchesStyleFilter(filter: StyleFilter, subfamilyName: string, variants
 export default function FamilyStyles({ family }: { family: FontFamily }) {
   const [activeFilter, setActiveFilter] = useState<StyleFilter>('All');
 
-  const grouped = useMemo(() => {
-    return (family.fonts ?? []).reduce((acc, font) => {
-      const key = font.subfamily || 'Unknown Subfamily';
-      (acc[key] ||= []).push(font);
-      return acc;
-    }, {} as Record<string, FontVariant[]>);
-  }, [family]);
+  const grouped = useMemo(
+    () => Object.groupBy(family.fonts ?? [], (font) => font.subfamily || 'Unknown Subfamily'),
+    [family]
+  );
 
   const filtered = useMemo(() => {
-    if (activeFilter === 'All') return grouped;
-    return Object.entries(grouped).reduce((acc, [key, variants]) => {
-      if (matchesStyleFilter(activeFilter, key, variants)) acc[key] = variants;
+    const groups = grouped as Record<string, FontVariant[]>;
+    if (activeFilter === 'All') return groups;
+    return Object.entries(groups).reduce((acc, [key, variants]) => {
+      if (variants && matchesStyleFilter(activeFilter, key, variants)) acc[key] = variants;
       return acc;
     }, {} as Record<string, FontVariant[]>);
   }, [grouped, activeFilter]);
@@ -42,18 +40,12 @@ export default function FamilyStyles({ family }: { family: FontFamily }) {
     <section className="mt-6">
       <div className="flex flex-wrap gap-3 justify-between items-center rule-b pb-4">
         <h2 className="uppercase font-black text-2xl sm:text-3xl">Styles</h2>
-        <div className="flex flex-wrap gap-2">
-          {FILTERS.map((filter) => (
-            <Button
-              key={filter}
-              onClick={() => setActiveFilter(filter)}
-              size="sm"
-              tone={activeFilter === filter ? 'active' : 'default'}
-            >
-              {filter}
-            </Button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Filter styles"
+          value={activeFilter}
+          options={FILTERS.map((filter) => ({ value: filter, label: filter }))}
+          onChange={setActiveFilter}
+        />
       </div>
       {entries.length > 0 ? (
         <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

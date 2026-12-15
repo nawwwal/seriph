@@ -8,7 +8,7 @@ export default function SearchWorkspaceFallback() {
   return (
     <AppShell
       sidebar={
-        <div className="min-w-0 w-full space-y-3 px-3 py-3 sm:px-4 md:px-5 md:pt-6" aria-hidden="true">
+        <div className="min-w-0 w-full space-y-3 px-3 py-3 sm:px-4 md:px-5 md:pt-5" aria-hidden="true">
           <Block className="h-4 w-24" />
           <Block className="h-7 w-full rule" />
           <Block className="h-7 w-5/6 rule" />
@@ -22,10 +22,12 @@ export default function SearchWorkspaceFallback() {
         className="@container h-full min-h-0 w-full overflow-auto px-5 py-6 sm:px-6 md:px-8 md:py-8"
         aria-hidden="true"
       >
-        <Block className="mb-6 h-14 w-full max-w-xl sm:h-16" />
-        <div className="flex max-w-3xl gap-2">
-          <Block className="h-10 flex-1 rule" />
-          <Block className="h-10 w-24 rule" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 max-w-3xl gap-2">
+            <Block className="h-10 flex-1 rule" />
+            <Block className="h-10 w-24 rule" />
+          </div>
+          <Block className="h-8 w-48 rule" />
         </div>
         <Block className="mt-6 h-3 w-32" />
         <div className="mt-4 grid grid-cols-1 grid-poster-gap auto-rows-fr content-start @min-[34rem]:grid-cols-2 @min-[54rem]:grid-cols-3 @min-[74rem]:grid-cols-4">

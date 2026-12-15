@@ -16,6 +16,7 @@ const PREFETCH_ROOT_MARGIN = '2800px 0px';
 interface ShelfStateProps {
   families: Array<FontFamily | ShelfFamily>;
   shelfMode: 'spines' | 'covers';
+  flatGrid?: boolean;
   coverSeed?: number;
   hasMore?: boolean;
   isLoadingMore?: boolean;
@@ -27,13 +28,14 @@ interface ShelfStateProps {
   selectionState?: ShelfSelectionState;
   onEnterSelection?: (familyId: string) => void;
   onToggleSelected?: (familyId: string) => void;
+  onCancelSelection?: () => void;
   onDeleteFamilies?: (familyIds: string[]) => void;
 }
 
 export default function ShelfState({
-  families, shelfMode, coverSeed = 0, hasMore = false, isLoadingMore = false, isRefreshing = false,
+  families, shelfMode, flatGrid = false, coverSeed = 0, hasMore = false, isLoadingMore = false, isRefreshing = false,
   error = null, hasActiveFilters = false, onResetFilters, onLoadMore, selectionState = { mode: 'idle' },
-  onEnterSelection, onToggleSelected, onDeleteFamilies,
+  onEnterSelection, onToggleSelected, onCancelSelection, onDeleteFamilies,
 }: ShelfStateProps) {
   const { ref: sentinelRef, inView } = useInViewport<HTMLDivElement>(PREFETCH_ROOT_MARGIN);
   const [contextMenu, setContextMenu] = useState<{ familyId: string; x: number; y: number } | null>(null);
@@ -52,11 +54,21 @@ export default function ShelfState({
     );
   }
 
+  const isSelecting = selectionState.mode === 'selecting';
+  const selectedIds = isSelecting ? selectionState.selectedFamilyIds : [];
+  const menuFamilySelected = contextMenu ? selectedIds.includes(contextMenu.familyId) : false;
+
   return (
-    <main className="space-y-8">
+    <main
+      className="space-y-8"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && isSelecting && !contextMenu) onCancelSelection?.();
+      }}
+    >
       <ShelfFamilySections
         families={families}
         shelfMode={shelfMode}
+        flatGrid={flatGrid}
         coverSeed={coverSeed}
         isRefreshing={isRefreshing}
         selectionState={selectionState}
@@ -76,7 +88,10 @@ export default function ShelfState({
           familyId={contextMenu.familyId}
           x={contextMenu.x}
           y={contextMenu.y}
-          onSelect={(familyId) => onEnterSelection?.(familyId)}
+          isSelectionMode={isSelecting}
+          isSelected={menuFamilySelected}
+          selectedIds={selectedIds}
+          onSelect={(familyId) => (isSelecting ? onToggleSelected?.(familyId) : onEnterSelection?.(familyId))}
           onDelete={(familyIds) => onDeleteFamilies?.(familyIds)}
           onClose={() => setContextMenu(null)}
         />

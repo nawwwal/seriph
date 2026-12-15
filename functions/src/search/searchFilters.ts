@@ -43,7 +43,7 @@ export function matchesSearchFilters(family: FontFamilyDoc, req: SearchRequest):
     && (variable === undefined || isVariableFamily(family) === variable)
     && (!req.similarTo || (family.id !== req.similarTo && family.slug !== req.similarTo))
     && (!req.filters?.classifications?.length || req.filters.classifications.includes(classification))
-    && (!req.filters?.moods?.length || req.filters.moods.every((mood) => moods.includes(mood)))
+    && (!req.filters?.moods?.length || req.filters.moods.some((mood) => moods.includes(mood)))
     && (!req.filters?.useCases?.length || req.filters.useCases.every((useCase) => useCases.includes(useCase)))
     && inStyleRanges(family.styleCount ?? family.faces?.length ?? 0, req.filters?.styleRanges);
 }

@@ -2,6 +2,7 @@
 
 import type { Font as FontVariant } from '@/models/font.models';
 import { quoteCssFontFamily } from '@/lib/utils/cssFont';
+import { useOptionalFamilyDetail } from './FamilyDetailContext';
 import { isItalicFace } from './typePlaygroundState';
 
 interface StyleCardProps {
@@ -11,15 +12,28 @@ interface StyleCardProps {
 }
 
 export default function StyleCard({ subfamilyName, variants, familyName }: StyleCardProps) {
+  const ctx = useOptionalFamilyDetail();
   const primaryVariant = variants[0];
   if (!primaryVariant) return null;
   const weight = primaryVariant.weight || 400;
   const isItalic = isItalicFace(primaryVariant);
   const isVariable = variants.some((v) => v.isVariable);
   const cssFamily = quoteCssFontFamily(familyName);
+  const isActive = ctx?.state.selectedFace?.id === primaryVariant.id;
+
+  const activate = () => {
+    if (!ctx) return;
+    ctx.actions.selectFace(primaryVariant);
+    ctx.actions.focusPlayground();
+  };
 
   return (
-    <div className="style-card seriph-card-hover rule rounded-[var(--radius)] overflow-hidden">
+    <button
+      type="button"
+      onClick={activate}
+      aria-pressed={isActive}
+      className={`style-card seriph-card-hover block w-full text-left rule rounded-[var(--radius)] overflow-hidden theme-focus-ring ${isActive ? 'ring-2 ring-[var(--ink)]' : ''}`}
+    >
       <div className="flex items-center justify-between gap-2 p-4 pb-2">
         <div className="truncate uppercase text-xs font-bold opacity-80">{subfamilyName}</div>
         {isVariable ? (
@@ -40,6 +54,6 @@ export default function StyleCard({ subfamilyName, variants, familyName }: Style
           abcdefghijklm
         </div>
       </div>
-    </div>
+    </button>
   );
 }

@@ -29,14 +29,16 @@ export function VoiceSection({ filters, facets, onChange }: Props) {
   );
 }
 
-export function BuildSection({ filters, onChange }: { filters: SearchFilters; onChange: (filters: SearchFilters) => void }) {
+export function BuildSection({ filters, facets, onChange }: Props) {
+  const counts = new Map(facets.variable.map((facet) => [facet.value, facet.count]));
   return (
     <FilterBar.Group title="Build">
-      <div className="grid grid-cols-3 gap-1">
+      <div className="flex flex-wrap gap-1.5">
         {(['any', 'variable', 'static'] satisfies SearchVariableFilter[]).map((value) => (
           <FilterBar.Chip
             key={value}
             label={value}
+            count={value === 'any' ? undefined : counts.get(value)}
             pressed={filters.variable === value}
             onClick={() => onChange({ ...filters, variable: value })}
           />

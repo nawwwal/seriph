@@ -2,13 +2,10 @@
 
 import { Button } from '@/components/ui/Button';
 
-/** Reset + Copy CSS — sits on the style toolbar row. */
 export default function TypePlaygroundActions({
-  copyLabel,
   onReset,
   onCopy,
 }: {
-  copyLabel: string;
   onReset: () => void;
   onCopy: () => void;
 }) {
@@ -17,13 +14,8 @@ export default function TypePlaygroundActions({
       <Button onClick={onReset} size="compact">
         Reset
       </Button>
-      <Button
-        onClick={onCopy}
-        size="compact"
-        className="min-w-[6.5rem]"
-        aria-label="Copy CSS"
-      >
-        {copyLabel}
+      <Button onClick={onCopy} size="compact">
+        Copy CSS
       </Button>
     </div>
   );

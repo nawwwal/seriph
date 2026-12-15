@@ -11,35 +11,35 @@ directory. Read the relevant doc before changing its area.
 
 | Doc | Read it when you need... |
 | --- | --- |
-| [product.md](product.md) | Why Seriph exists, who it is for, product principles, what not to change, and product-level done criteria. |
-| [architecture.md](architecture.md) | The store-first ingestion model, async enrichment, the target pipeline, data model, and what was kept or retired. |
-| [models-and-stack.md](models-and-stack.md) | Model and infrastructure choices: multimodal analysis, embeddings, Firestore vector search, and alternatives. |
-| [search-and-agents.md](search-and-agents.md) | Hybrid/semantic/visual search, RAG, and future MCP access for agents. |
-| [frontend-ux.md](frontend-ux.md) | Front-end surface map, the catalogue auth gate, theming/tokens (and how to add a theme), inline nav search, variable-font detection, and wired interactions. Read before any UI change. |
-| [ingestion-at-scale.md](ingestion-at-scale.md) | Durable import batches, source finalization, task dispatch, and the global import tray. Read before upload-journey, ingest-status, or Storage-trigger work. |
-| [implementation-status.md](implementation-status.md) | As-built and live status: deployed functions, schema, decisions, verification, and deferred follow-ups. Start here for current state. |
-| [deployment.md](deployment.md) | Deployment commands, Remote Config, IAM, troubleshooting, monitoring, and production checklist. |
-| [roadmap.md](roadmap.md) | Short orientation and phase order. Plane is canonical for execution sequencing when configured. |
-| [README.md](README.md) | Human-facing repo summary, local setup, commands, and contributor notes. |
-| [pipeline-recovery-plan.md](pipeline-recovery-plan.md) | Historical recovery plan from the earlier repo/toolchain restoration effort. |
+| [product.md](product.md) | Why Seriph exists, who it is for, primary jobs, product principles, and done criteria. |
+| [architecture.md](architecture.md) | Store-first ingestion (fast path + durable pipeline), async enrichment, and data model. |
+| [models-and-stack.md](models-and-stack.md) | Multimodal analysis, embeddings, quantized MRL/Firestore vector search, and alternatives. |
+| [search-and-agents.md](search-and-agents.md) | Hybrid/semantic/visual search, RRF scoring, and future MCP access for agents. |
+| [frontend-ux.md](frontend-ux.md) | Front-end surface map, `@ui-sdk/react` primitives, theming/tokens, nav/header search, and interactions. Read before any UI change. |
+| [ingestion-at-scale.md](ingestion-at-scale.md) | Fast direct ingest, durable import batches, task dispatch, and upload tray behavior. Read before upload or trigger work. |
+| [implementation-status.md](implementation-status.md) | Current live vs. local branch state, verification status, and next actions. Start here. |
+| [deployment.md](deployment.md) | Deployment commands, Remote Config, IAM, troubleshooting, monitoring, and checklists. |
+| [roadmap.md](roadmap.md) | Short orientation and phase order. |
+| [README.md](../README.md) | Human-facing repo summary, local setup, and commands. |
+| [Product description](product-description/README.md) | Outside-in UX spec covering every screen, state transition, and edge case. |
+| [OpenAPI spec](openapi/seriph-api.yaml) | HTTP API contract. |
 | [skills/](skills/) | Project-local Firebase skills and references. |
 
 ## Operational Quick Facts
 
-- **Stack:** Next.js App Router, React 19, TypeScript, Tailwind 4 on Vercel;
-  Firebase Auth, Firestore, Storage; Cloud Functions gen2 on nodejs24 in
-  `asia-southeast1`; Firebase Hosting CDN routes for `/s`, `/d`, and `/css2`;
+- **Stack:** Next.js 16 App Router, React 19, TypeScript, Tailwind 4, `@ui-sdk/react` (`0.1.0-beta.25`) on Vercel;
+  Firebase Auth, Firestore, Storage; Cloud Functions gen2 on `nodejs24` in
+  `asia-southeast1` (`us-central1` for `searchFontsHttpUs`); Firebase Hosting CDN routes for `/s`, `/d`, and `/css2`;
   Vertex AI / Gemini for AI enrichment and embeddings.
 - **GCP project:** `seriph` (#277527180126).
 - **Live app:** Vercel production aliases include `https://seriph.naw.al`.
 - **Font CDN:** `https://seriph.web.app` serves `/s/**`, `/d/**`, and `/css2`.
-- **Import and enrichment functions:** `confirmFinalizedImportSource`,
+- **Import and enrichment functions:** `ingestFontsFastHttp`, `confirmFinalizedImportSource`,
   `importTaskWorker`, `queueSourceExpiry`, `queueBatchRecovery`,
   `queueEnrichmentJob`, and `syncEnrichmentBatchStatus`. Firestore events
   enqueue delayed Cloud Tasks for retry and recovery; no Scheduler jobs remain.
-- **Search and CDN functions:** `searchFontsHttpUs`, `css2`, and `serveFont`.
-- **Search backend URL:** `https://us-central1-seriph.cloudfunctions.net/searchFontsHttpUs`.
-- **Remote Config:** all AI/config flags and model names belong there. Do not
+- **Search and CDN functions:** `searchFontsHttpUs` (512-dim Int8 MRL in-memory index + Weighted RRF + Firestore KNN fallback), `css2`, and `serveFont`.
+- **Remote Config:** all AI/config flags and model names live in `functions/src/config/rcKeyNames.ts` / `rcDefaults.ts`. Do not
   hardcode model names or rollout flags.
 
 ## How To Work Here
@@ -74,9 +74,9 @@ directory. Read the relevant doc before changing its area.
 
 ## Quality Gates
 
-- Shared: `npm run lint:secrets`, `git diff --check`
-- Web: `npm run typecheck`, `npm run lint:web`, `npm run build`
-- Functions: `npm run build --prefix functions`, `npm run lint:functions`
+- Shared: `npm run lint:lines`, `npm run lint:secrets`, `git diff --check`
+- Web: `npm run typecheck`, `npm run lint:web`, `npm run build`, `npm test`
+- Functions: `npm run build --prefix functions`, `npm run lint:functions`, `npm test --prefix functions`
 - Behavioral changes: use end-to-end checks against the deployed path with
   isolated data and clean up canary records and tasks afterward.
 
@@ -84,8 +84,7 @@ directory. Read the relevant doc before changing its area.
 
 - ESLint is intentionally pinned to 9.x.
 - `firebase-admin` 14.x is supported by `firebase-functions` 7.4.x.
-- The vector index dimension is 1536; if `embedding_dimensions` changes, recreate
-  the Firestore vector indexes to match.
+- The Firestore vector index dimension is `2048` (`embedding_dimensions` default `"2048"`, indexed flat for `text_vec`, `mood_vec`, `use_case_vec`, and `image_vec`; in-memory MRL search quantizes to `512` Int8 dims). If `embedding_dimensions` changes, recreate the Firestore vector indexes to match.
 - Existing old-schema fonts should be migrated with the admin workflow in
   `functions/src/scripts/migrateOldSchemaFonts.ts`; run it in dry-run mode first,
   then commit for the intended owner/all-owner scope.

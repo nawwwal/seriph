@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, type CSSProperties } from 'react';
 import { useOptionalFamilyDetail } from './FamilyDetailContext';
 
 interface TypePlaygroundEditorProps {
@@ -16,7 +16,6 @@ interface TypePlaygroundEditorProps {
   familyId?: string;
 }
 
-/** Specimen container: live playground preview (type here, no separate tester box). */
 export default function TypePlaygroundEditor({
   value,
   onChange,
@@ -29,21 +28,14 @@ export default function TypePlaygroundEditor({
   fontVariationSettings,
 }: TypePlaygroundEditorProps) {
   const ctx = useOptionalFamilyDetail();
-  const localRef = useRef<HTMLTextAreaElement | null>(null);
-
   const registerEditor = ctx?.actions.registerEditor;
 
-  const assignRef = useCallback((node: HTMLTextAreaElement | null) => {
-    localRef.current = node;
-    registerEditor?.(node);
-  }, [registerEditor]);
-
-  useLayoutEffect(() => {
-    const el = localRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [value, fontSize, lineHeight, letterSpacing, fontFamily, fontWeight, fontStyle, fontVariationSettings]);
+  const assignRef = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      registerEditor?.(node);
+    },
+    [registerEditor],
+  );
 
   const style: CSSProperties = {
     fontFamily,
@@ -64,16 +56,25 @@ export default function TypePlaygroundEditor({
         style={{ background: 'linear-gradient(180deg, color-mix(in srgb, var(--ink) 10%, transparent), transparent 60%)' }}
       >
         <div className="cover-stripe pointer-events-none absolute inset-0" />
-        <textarea
-          ref={assignRef}
-          dir="ltr"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          spellCheck={false}
-          aria-label="Type playground preview"
-          className="specimen-text specimen-edge-fade relative z-10 w-full min-h-[12rem] resize-y border-0 bg-transparent p-0 outline-none theme-focus-ring md:min-h-[16rem]"
-          style={style}
-        />
+        <div className="relative z-10 grid">
+          <div
+            aria-hidden="true"
+            className="specimen-text col-start-1 row-start-1 pointer-events-none invisible min-h-[12rem] whitespace-pre-wrap break-words md:min-h-[16rem]"
+            style={style}
+          >
+            {value || ' '}{'\u200b'}
+          </div>
+          <textarea
+            ref={assignRef}
+            dir="ltr"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            spellCheck={false}
+            aria-label="Type playground preview"
+            className="specimen-text specimen-edge-fade col-start-1 row-start-1 min-h-[12rem] h-full w-full resize-y overflow-hidden border-0 bg-transparent p-0 outline-none md:min-h-[16rem]"
+            style={style}
+          />
+        </div>
       </div>
     </section>
   );

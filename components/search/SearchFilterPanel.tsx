@@ -22,7 +22,7 @@ export default function SearchFilterPanel({ filters, facets, onChange }: SearchF
         <FilterBar.Header />
         <div className="space-y-4">
           <VoiceSection filters={filters} facets={facets} onChange={onChange} />
-          <BuildSection filters={filters} onChange={onChange} />
+          <BuildSection filters={filters} facets={facets} onChange={onChange} />
           <StylesSection filters={filters} facets={facets} onChange={onChange} />
           <MoodSection filters={filters} facets={facets} onChange={onChange} />
         </div>

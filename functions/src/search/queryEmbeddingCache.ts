@@ -6,7 +6,7 @@ import { normalizeSearchText } from "./searchDocument";
 
 const CACHE_COLLECTION = "searchQueryCache";
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const MEMORY_CACHE_LIMIT = 100;
+const MEMORY_CACHE_LIMIT = 500;
 const memoryCache = new Map<string, { vector: number[]; expiresAt: number }>();
 const inFlight = new Map<string, Promise<number[] | null>>();
 

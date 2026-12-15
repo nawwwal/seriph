@@ -1,17 +1,34 @@
 'use client';
 
 import Link from 'next/link';
+import { ArrowUpRight } from 'lucide-react';
 import type { FontFamily } from '@/models/font.models';
 
 interface FamilyHeaderProps {
   family: FontFamily;
 }
 
-/** Detail hero title, summary, mood/use-case tags, pairings, and credits. */
+function formatTag(raw: string): string {
+  return raw.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function uniqueTags(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const clean = formatTag(raw);
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+  }
+  return result;
+}
+
 export default function FamilyHeader({ family }: FamilyHeaderProps) {
   const meta = family.metadata;
   const pairingFamilies = meta?.enrichment?.pairingFamilies ?? [];
-  const hasTags = (meta?.moods?.length ?? 0) > 0 || (meta?.useCases?.length ?? 0) > 0;
+  const tags = uniqueTags([...(meta?.moods ?? []), ...(meta?.useCases ?? [])]);
   const peopleNames = (meta?.people ?? []).map((p) => p.name).filter(Boolean);
 
   return (
@@ -24,25 +41,28 @@ export default function FamilyHeader({ family }: FamilyHeaderProps) {
           {family.description}
         </p>
       )}
-      {hasTags && (
-        <div className="mt-4 flex flex-wrap gap-2">
-          {meta?.moods?.map((mood, idx) => (
-            <span key={`m${idx}`} className="uppercase text-xs font-bold rule px-2 py-1 rounded-[var(--radius)] btn-ink">
-              {mood}
-            </span>
-          ))}
-          {meta?.useCases?.map((useCase, idx) => (
-            <span key={`u${idx}`} className="uppercase text-xs font-bold rule px-2 py-1 rounded-[var(--radius)] btn-ink">
-              {useCase}
+      {tags.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-1.5">
+          {tags.map((tag) => (
+            <span
+              key={tag}
+              className="rounded-[var(--radius)] bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--ink)]/75"
+            >
+              {tag}
             </span>
           ))}
         </div>
       )}
       {pairingFamilies.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           {pairingFamilies.map((pair) => (
-            <Link key={pair.id} href={`/family/${pair.slug}`} className="rule rounded-[var(--radius)] px-2 py-1 font-bold uppercase hover:ink-bg">
-              {pair.name}
+            <Link
+              key={pair.id}
+              href={`/family/${pair.slug}`}
+              className="inline-flex items-center gap-1 rule rounded-[var(--radius)] px-2.5 py-1 text-xs font-bold uppercase btn-ink transition-colors whitespace-nowrap"
+            >
+              <span>{pair.name}</span>
+              <ArrowUpRight size={12} className="shrink-0 opacity-70" aria-hidden="true" />
             </Link>
           ))}
         </div>

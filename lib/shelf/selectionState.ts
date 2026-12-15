@@ -21,11 +21,12 @@ export function exitSelectionMode(): ShelfSelectionState {
   return { mode: 'idle' };
 }
 
-export function toggleSelectedFamily(state: ShelfSelectionState, familyId: string): SelectingShelfState {
+export function toggleSelectedFamily(state: ShelfSelectionState, familyId: string): ShelfSelectionState {
   if (state.mode === 'idle') return enterSelectionMode(familyId);
   const selected = state.selectedFamilyIds.includes(familyId)
     ? state.selectedFamilyIds.filter((id) => id !== familyId)
     : unique([...state.selectedFamilyIds, familyId]);
+  if (selected.length === 0) return exitSelectionMode();
   return { ...state, selectedFamilyIds: selected };
 }
 

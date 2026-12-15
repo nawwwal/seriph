@@ -20,5 +20,17 @@ export async function enrichmentUpdateForRealtime(db: Firestore, family: FontFam
     enrichment = await composeEnrichment(family, response.text) ?? undefined;
   }
   if (!enrichment) throw new Error("invalid_model_output");
-  return buildEnrichmentUpdate(family, await pairFamilyWithJev(db, family, enrichment), specimen);
+  const [paired, update] = await Promise.all([
+    pairFamilyWithJev(db, family, enrichment),
+    buildEnrichmentUpdate(family, enrichment, specimen),
+  ]);
+  const storedEnrichment = (update.enrichment as Record<string, unknown> | undefined) ?? {};
+  return {
+    ...update,
+    enrichment: {
+      ...storedEnrichment,
+      ...(paired.pairingFamilyIds ? { pairingFamilyIds: paired.pairingFamilyIds } : {}),
+      ...(paired.pairingFamilies ? { pairingFamilies: paired.pairingFamilies } : {}),
+    },
+  };
 }

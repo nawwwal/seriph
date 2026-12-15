@@ -44,10 +44,12 @@ The UI search contract is split into separate lanes:
    It uses the cached compact owner index, prepared normalized tokens, and live
    font-name previews. It must not continuously drive the full `/search` route.
    Enter or the commit row routes to the full workspace.
-2. **Committed workspace** — `/search` owns committed query and filter state.
-   Its URL carries `q`, `classification`, `mood`, `styles`, and `variable`
-   params. The page can search by text, browse with filters, and show semantic
-   refinement status.
+2. **Committed workspace** — `/search` owns committed query, facet, and sort
+   state. Its URL carries `q`, `classification`, `mood`, `styles`, `variable`,
+   and `sort` params. The page supports OR-mood parity with Shelf, local index
+   pre-filtering, `showMore` pagination beyond 24 cards, and debounced
+   semantic refinement (`0ms` on committed arrival, `140ms` while typing) with a
+   visible non-blocking notice if semantic retrieval fails.
 3. **Retrieval lanes** — local lexical/fuzzy matching gives instant feedback;
    the Cloud Function runs hybrid text/mood/use-case/exact-token retrieval and
    returns richer semantic candidates. Client filtering is defense in depth; the
@@ -99,9 +101,9 @@ should be designed so the MCP layer is a thin wrapper, not a rebuild.
 
 ## Current implementation
 
-- **Firestore-native vector search is the semantic retrieval path.** The search
-  worker uses Firestore `findNearest` over the `text_vec`, `mood_vec`, and
-  `use_case_vec` fields, with structured pre-filters and a listing fallback.
+- **Quantized in-memory vector search + RRF (<= 2,500 families):** `loadOwnerVectorCatalog` (`memoryVectorIndex.ts`) caches 512-dim `Int8Array` MRL vectors (`vectorMath.ts`) per owner keyed on `catalogSummaries/{ownerId}.libraryRevision` and scores queries in memory via Weighted Reciprocal Rank Fusion (`rrfScoring.ts`, `RRF_K = 40`) with soft classification boosts (`+15%` match / `-20%` mismatch, strict `"serif"` excluding `"Sans Serif"`), exact name anchoring (`>= 0.85`), in-memory `similarTo`, and OR-mood filtering (`searchFilters.ts`).
+- **Firestore-native vector fallback (> 2,500 families):** Larger catalogs fall back seamlessly to Firestore `findNearest` across `text_vec`, `mood_vec`, `use_case_vec`, and `image_vec`, scored with the same RRF ranker (`searchResults.ts`).
+- **Query caching & responsive typing:** `queryEmbeddingCache.ts` holds 500 in-memory entries; `useSemanticFontSearch.ts` dispatches committed URL queries at `0ms` and debounces live typing at `140ms`; `searchFonts.ts` skips LLM reranking when exact match score `>= 0.9`.
 - **Index operations are in `firestore.indexes.json`.** Keep the vector entries
   in top-level `indexes` alongside the owner/category query fields; this is one
   Firestore-backed retrieval surface, not a second search index to synchronize.

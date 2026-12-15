@@ -1,18 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import type { FontFamily } from '@/models/font.models';
+import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { toast } from '@/lib/ui/toast';
+import type { FontFamily } from '@/models/font.models';
+import { copyTextWithFallback } from './typePlaygroundCopy';
 
 export default function FamilyFooter({ family }: { family: FontFamily }) {
-  const [shareLabel, setShareLabel] = useState<'Share' | 'Copied' | 'Failed'>('Share');
-  const [downloadLabel, setDownloadLabel] = useState<'Download' | 'Preparing…' | 'Failed'>('Download');
-  const shareTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const downloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
-    if (downloadTimerRef.current) clearTimeout(downloadTimerRef.current);
-  }, []);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   const meta = family.metadata;
   const history = meta?.historical_context;
@@ -27,31 +22,22 @@ export default function FamilyFooter({ family }: { family: FontFamily }) {
   ].filter((v): v is string => Boolean(v && v.trim()));
 
   const share = async () => {
-    try {
-      await navigator.clipboard.writeText(typeof window !== 'undefined' ? window.location.href : '');
-      setShareLabel('Copied');
-    } catch {
-      setShareLabel('Failed');
-    }
-    if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
-    shareTimerRef.current = setTimeout(() => setShareLabel('Share'), 1500);
+    const href = typeof window === 'undefined' ? '' : window.location.href;
+    const ok = await copyTextWithFallback(href);
+    if (ok) toast.success('Copied family link');
+    else toast.error('Could not copy link');
   };
 
   const download = async () => {
-    setDownloadLabel('Preparing…');
-    let failed = false;
+    setIsDownloading(true);
     try {
       const { downloadFamilyZip } = await import('@/lib/utils/downloadFamilyZip');
       const ok = await downloadFamilyZip(family);
-      failed = !ok;
-      setDownloadLabel(ok ? 'Download' : 'Failed');
+      if (!ok) toast.error('Could not download ZIP');
     } catch {
-      failed = true;
-      setDownloadLabel('Failed');
-    }
-    if (failed) {
-      if (downloadTimerRef.current) clearTimeout(downloadTimerRef.current);
-      downloadTimerRef.current = setTimeout(() => setDownloadLabel((cur) => (cur === 'Failed' ? 'Download' : cur)), 1500);
+      toast.error('Could not download ZIP');
+    } finally {
+      setIsDownloading(false);
     }
   };
 
@@ -60,8 +46,10 @@ export default function FamilyFooter({ family }: { family: FontFamily }) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         {metadataValues.length > 0 && <p className="text-sm opacity-75">{metadataValues.join(' · ')}</p>}
         <div className="flex gap-2 shrink-0 sm:ml-auto">
-          <Button onClick={download} disabled={downloadLabel === 'Preparing…'} size="compact">{downloadLabel}</Button>
-          <Button onClick={share} size="compact">{shareLabel}</Button>
+          <Button onClick={() => void download()} disabled={isDownloading} size="compact">
+            {isDownloading ? 'Preparing…' : 'Download'}
+          </Button>
+          <Button onClick={() => void share()} size="compact">Copy link</Button>
         </div>
       </div>
     </footer>

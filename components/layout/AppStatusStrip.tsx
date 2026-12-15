@@ -24,16 +24,17 @@ export default function AppStatusStrip({ children }: { children?: ReactNode }) {
         {children}
       </div>
       <div className="ml-auto flex h-full shrink-0 items-center bg-[var(--paper)]">
-        <div className="flex items-center">
+        <div className="flex h-full items-center">
           <UploadTray />
         </div>
         <Button
           onClick={openImport}
+          aria-label="Add fonts"
           size="textIcon"
           icon={<ArrowUpFromLine size={14} aria-hidden="true" />}
-          className="ml-1 min-h-11 sm:min-h-0 h-full shrink-0 border-l border-[var(--ink)] px-2 sm:ml-4 sm:px-4"
+          className="h-full shrink-0 border-l border-[var(--ink)] px-2.5 sm:px-4"
         >
-          Import
+          <span className="hidden sm:inline">Import</span>
         </Button>
         <div className="btn-ink flex h-full shrink-0 items-center border-l border-[var(--ink)] px-2 sm:px-4 transition-colors [&>button]:bg-transparent [&>button]:text-inherit">
           <ThemeSwitcher />

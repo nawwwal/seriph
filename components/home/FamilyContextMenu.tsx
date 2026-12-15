@@ -2,72 +2,81 @@
 
 import Link from 'next/link';
 import { CheckSquare, ExternalLink, Trash2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Button } from '@/components/ui/Button';
+import { Menu, MenuContent, MenuItem } from '@/components/ui/Menu';
 import { buttonClassName } from '@/components/ui/buttonStyles';
 
 interface FamilyContextMenuProps {
   familyId: string;
   x: number;
   y: number;
+  isSelectionMode?: boolean;
+  isSelected?: boolean;
+  selectedIds?: string[];
   onSelect: (familyId: string) => void;
   onDelete: (familyIds: string[]) => void;
   onClose: () => void;
 }
 
-export default function FamilyContextMenu({ familyId, x, y, onSelect, onDelete, onClose }: FamilyContextMenuProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState({ left: x, top: y });
+export default function FamilyContextMenu({
+  familyId,
+  x,
+  y,
+  isSelectionMode = false,
+  isSelected = false,
+  selectedIds = [],
+  onSelect,
+  onDelete,
+  onClose,
+}: FamilyContextMenuProps) {
+  const deleteTargets = isSelected && selectedIds.length > 1 ? selectedIds : [familyId];
+  const itemClass = buttonClassName({ size: 'menuItem', tone: 'plain' });
 
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !ref.current?.contains(event.target)) onClose();
-    };
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    const onScroll = () => onClose();
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('scroll', onScroll, true);
-    };
-  }, [onClose]);
-
-  useLayoutEffect(() => {
-    const rect = ref.current?.getBoundingClientRect();
-    if (!rect) return;
-    const margin = 8;
-    setPosition({
-      left: Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin)),
-      top: Math.max(margin, Math.min(y, window.innerHeight - rect.height - margin)),
-    });
-  }, [x, y]);
-
-  const itemClass = buttonClassName({ size: 'menuItem' });
-  const menu = (
-    <div
-      ref={ref}
-      className="fixed z-[60] min-w-40 rule rounded-[var(--radius)] bg-[var(--paper)] theme-shadow-lg overflow-hidden"
-      style={{ left: position.left, top: position.top }}
-      role="menu"
+  return (
+    <Menu
+      open
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
     >
-      <Link href={`/family/${familyId}`} className={itemClass} role="menuitem" onClick={onClose}>
-        <ExternalLink size={14} aria-hidden="true" />
-        Open
-      </Link>
-      <Button type="button" role="menuitem" onClick={() => { onSelect(familyId); onClose(); }} size="menuItem">
-        <CheckSquare size={14} aria-hidden="true" />
-        Select
-      </Button>
-      <Button type="button" role="menuitem" onClick={() => { onDelete([familyId]); onClose(); }} size="menuItem" tone="danger">
-        <Trash2 size={14} aria-hidden="true" />
-        Delete
-      </Button>
-    </div>
+      <MenuContent
+        anchor={{ x, y }}
+        side="bottom"
+        align="start"
+        className="min-w-44 p-1"
+      >
+        <MenuItem
+          value="open"
+          render={<Link href={`/family/${familyId}`} />}
+          className={itemClass}
+          onSelect={onClose}
+        >
+          <ExternalLink size={14} aria-hidden="true" />
+          Open
+        </MenuItem>
+        <MenuItem
+          value="select"
+          className={itemClass}
+          onSelect={() => {
+            onSelect(familyId);
+            onClose();
+          }}
+        >
+          <CheckSquare size={14} aria-hidden="true" />
+          {isSelectionMode && isSelected ? 'Deselect' : 'Select'}
+        </MenuItem>
+        <MenuItem
+          value="delete"
+          destructive
+          className={buttonClassName({ size: 'menuItem', tone: 'danger' })}
+          onSelect={() => {
+            onDelete(deleteTargets);
+            onClose();
+          }}
+        >
+          <Trash2 size={14} aria-hidden="true" />
+          {deleteTargets.length > 1 ? `Delete (${deleteTargets.length})` : 'Delete'}
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
-
-  return typeof document === 'undefined' ? menu : createPortal(menu, document.body);
 }

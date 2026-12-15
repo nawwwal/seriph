@@ -1,10 +1,12 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { FontFamily } from '@/models/font.models';
 import { Button } from '@/components/ui/Button';
-import { quoteCssFontFamily } from '@/lib/utils/cssFont';
+import { toast } from '@/lib/ui/toast';
 import { buildCharacterSet, groupCharacters, type CharacterGroups } from '@/lib/utils/characterSet';
+import { quoteCssFontFamily } from '@/lib/utils/cssFont';
+import type { FontFamily } from '@/models/font.models';
+import { copyTextWithFallback } from './typePlaygroundCopy';
 
 const INITIAL_GLYPH_CAP = 192;
 const GROUP_LABELS: { key: keyof CharacterGroups; label: string }[] = [
@@ -26,6 +28,12 @@ function CharacterGrid({ characters, familyName, isFirst, label }: { characters:
   const visible = showAll || characters.length <= INITIAL_GLYPH_CAP ? characters : characters.slice(0, INITIAL_GLYPH_CAP);
   const hiddenCount = characters.length - visible.length;
 
+  const copyGlyph = async (character: string, glyphLabel: string) => {
+    const ok = await copyTextWithFallback(character);
+    if (ok) toast.success(`Copied ${glyphLabel}`);
+    else toast.error('Could not copy character');
+  };
+
   return (
     <div className={`grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] ${isFirst ? '' : '-mt-px border-t border-[var(--ink)]'}`}>
       <div className="col-span-full flex items-center justify-between gap-2 border-b border-[var(--ink)] px-4 py-3 font-sans text-xs font-bold not-italic opacity-80 uppercase">
@@ -38,17 +46,20 @@ function CharacterGrid({ characters, familyName, isFirst, label }: { characters:
       </div>
       {visible.map((character, index) => {
         const spacingLabel = SPACING_LABELS.get(character.codePointAt(0) ?? -1);
+        const glyphLabel = spacingLabel ?? character;
         return (
-          <span
+          <button
             key={`${character}-${index}`}
-            aria-label={spacingLabel}
-            className={`flex aspect-square items-center justify-center border-b border-r border-[var(--ink)] not-italic ${
+            type="button"
+            onClick={() => void copyGlyph(character, glyphLabel)}
+            aria-label={`Copy ${glyphLabel}`}
+            className={`flex aspect-square items-center justify-center border-b border-r border-[var(--ink)] not-italic hover:bg-[var(--control-track)] theme-focus-ring ${
               spacingLabel ? 'font-sans text-[0.625rem] font-bold uppercase' : 'text-xl sm:text-2xl'
             }`}
             style={spacingLabel ? undefined : { fontFamily: cssFamily, fontStyle: 'normal' }}
           >
-            {spacingLabel ?? character}
-          </span>
+            {glyphLabel}
+          </button>
         );
       })}
     </div>

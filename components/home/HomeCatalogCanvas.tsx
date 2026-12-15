@@ -49,6 +49,8 @@ export default function HomeCatalogCanvas({
         <HomePageShelfContent
           shelf={view.shelf}
           families={view.visibleFamilies}
+          flatGrid={view.sort === 'recent' || view.sort === 'styles-desc'}
+          canPaginate={view.sort === 'name-asc' && !view.hasActiveFilters}
           mutations={view.mutations}
           mergeSuggestions={view.mergeSuggestions}
           onDismissSuggestion={view.onDismissSuggestion}

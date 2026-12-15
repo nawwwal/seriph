@@ -11,6 +11,7 @@ import {
   toggleSelectedFamily,
   type ShelfSelectionState,
 } from '@/lib/shelf/selectionState';
+import { toast } from '@/lib/ui/toast';
 
 interface UseShelfMutationsInput {
   user: User | null;
@@ -23,7 +24,6 @@ export function useShelfMutations({ user, refreshShelf }: UseShelfMutationsInput
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
-  const [mergeUndo, setMergeUndo] = useState<{ mergeId: string; undoExpiresAt: string } | null>(null);
   const selectedFamilyIds = selectionState.mode === 'selecting' ? selectionState.selectedFamilyIds : [];
 
   const enterSelection = useCallback((familyId: string) => {
@@ -45,6 +45,23 @@ export function useShelfMutations({ user, refreshShelf }: UseShelfMutationsInput
     setSelectionState(exitSelectionMode());
   }, []);
 
+  const undoMergeById = useCallback(async (mergeId: string) => {
+    if (!user) return;
+    setIsMutating(true);
+    setMutationError(null);
+    try {
+      await undoFamilyMerge({ getIdToken: () => user.getIdToken(), mergeId });
+      toast.success('Merge undone');
+      await refreshShelf();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to undo merge.';
+      setMutationError(message);
+      toast.error(message);
+    } finally {
+      setIsMutating(false);
+    }
+  }, [refreshShelf, user]);
+
   const mergeSelected = useCallback(async () => {
     if (!user || selectionState.mode !== 'selecting' || !selectionCanMerge(selectionState)) return;
     const targetFamilyId = selectionState.selectedFamilyIds.includes(selectionState.anchorFamilyId)
@@ -55,14 +72,19 @@ export function useShelfMutations({ user, refreshShelf }: UseShelfMutationsInput
     try {
       const result = await mergeFamilies({ getIdToken: () => user.getIdToken(), familyIds: selectionState.selectedFamilyIds, targetFamilyId });
       setSelectionState(exitSelectionMode());
-      setMergeUndo({ mergeId: result.mergeId, undoExpiresAt: result.undoExpiresAt });
+      toast('Merged families', {
+        description: 'You can undo this merge briefly.',
+        action: { label: 'Undo', onAction: () => { void undoMergeById(result.mergeId); } },
+      });
       await refreshShelf();
     } catch (error) {
-      setMutationError(error instanceof Error ? error.message : 'Failed to merge families.');
+      const message = error instanceof Error ? error.message : 'Failed to merge families.';
+      setMutationError(message);
+      toast.error(message);
     } finally {
       setIsMutating(false);
     }
-  }, [refreshShelf, selectionState, user]);
+  }, [refreshShelf, selectionState, undoMergeById, user]);
 
   const requestDelete = useCallback((familyIds: string[]) => {
     setDeleteError(null);
@@ -71,12 +93,14 @@ export function useShelfMutations({ user, refreshShelf }: UseShelfMutationsInput
 
   const confirmDelete = useCallback(async () => {
     if (!user || !pendingDeleteIds?.length) return;
+    const deletedCount = pendingDeleteIds.length;
     setIsMutating(true);
     setDeleteError(null);
     try {
       await hardDeleteFamilies({ getIdToken: () => user.getIdToken(), familyIds: pendingDeleteIds });
       setPendingDeleteIds(null);
       setSelectionState(exitSelectionMode());
+      toast.success(deletedCount === 1 ? 'Deleted family' : `Deleted ${deletedCount} families`);
       await refreshShelf();
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Failed to delete families.');
@@ -85,20 +109,5 @@ export function useShelfMutations({ user, refreshShelf }: UseShelfMutationsInput
     }
   }, [pendingDeleteIds, refreshShelf, user]);
 
-  const undoMerge = useCallback(async () => {
-    if (!user || !mergeUndo) return;
-    setIsMutating(true);
-    setMutationError(null);
-    try {
-      await undoFamilyMerge({ getIdToken: () => user.getIdToken(), mergeId: mergeUndo.mergeId });
-      setMergeUndo(null);
-      await refreshShelf();
-    } catch (error) {
-      setMutationError(error instanceof Error ? error.message : 'Failed to undo merge.');
-    } finally {
-      setIsMutating(false);
-    }
-  }, [mergeUndo, refreshShelf, user]);
-
-  return { selectionState, selectedFamilyIds, pendingDeleteIds, mutationError, deleteError, isMutating, mergeUndo, selectionCanMerge, enterSelection, selectFamilies, toggleSelection, cancelSelection, mergeSelected, requestDelete, confirmDelete, undoMerge, setPendingDeleteIds, setMergeUndo };
+  return { selectionState, selectedFamilyIds, pendingDeleteIds, mutationError, deleteError, isMutating, selectionCanMerge, enterSelection, selectFamilies, toggleSelection, cancelSelection, mergeSelected, requestDelete, confirmDelete, setPendingDeleteIds };
 }

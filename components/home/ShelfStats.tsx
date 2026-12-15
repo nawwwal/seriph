@@ -20,15 +20,15 @@ export default function ShelfStats({ stats }: ShelfStatsProps) {
   ];
   return (
     <AppStatusStrip>
-      <dl className="flex min-w-max items-center gap-x-4 whitespace-nowrap pr-2">
+      <dl className="flex min-w-max items-center gap-x-2.5 sm:gap-x-4 whitespace-nowrap pr-2 text-[11px] sm:text-xs">
         {items.map(([label, value], i) => (
           <div
             key={label}
-            className="status-metric-enter flex items-baseline gap-1"
+            className={`status-metric-enter items-baseline gap-1 shrink-0 whitespace-nowrap ${i === 2 ? 'hidden sm:flex' : 'flex'}`}
             style={{ animationDelay: `${i * TIMING.staggerMs}ms` }}
           >
             <dt className="font-bold opacity-60">{label}</dt>
-            <dd className="max-w-48 truncate font-black" title={value}>
+            <dd className="max-w-44 truncate font-black tabular-nums" title={value}>
               {value}
             </dd>
           </div>

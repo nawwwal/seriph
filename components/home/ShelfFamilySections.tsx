@@ -13,6 +13,7 @@ interface ShelfFamilySectionsProps {
   shelfMode: 'spines' | 'covers';
   coverSeed: number;
   isRefreshing: boolean;
+  flatGrid?: boolean;
   selectionState: ShelfSelectionState;
   onToggleSelected?: (familyId: string) => void;
   onOpenContextMenu: (event: { familyId: string; x: number; y: number }) => void;
@@ -64,12 +65,16 @@ export default function ShelfFamilySections({
   shelfMode,
   coverSeed,
   isRefreshing,
+  flatGrid = false,
   selectionState,
   onToggleSelected,
   onOpenContextMenu,
   tail,
 }: ShelfFamilySectionsProps) {
-  const groupedFamilies = useMemo(() => groupShelfFamilies(families), [families]);
+  const groupedFamilies = useMemo(
+    () => (flatGrid ? (families.length ? [{ key: 'sorted', label: 'Sorted families', families }] : []) : groupShelfFamilies(families)),
+    [families, flatGrid],
+  );
   return renderShelfFamilyGroups({
     groups: groupedFamilies,
     shelfMode,

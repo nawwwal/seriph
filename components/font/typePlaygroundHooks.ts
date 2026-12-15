@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { Font, FontFamily } from '@/models/font.models';
 import { useRegisterFamilyFonts } from '@/lib/hooks/useRegisterFamilyFonts';
 import { useVariableFontFace } from '@/lib/hooks/useVariableFontFace';
@@ -18,15 +18,12 @@ export interface PlaygroundSelectionSync {
   onSelectFace?: (face: Font | undefined) => void;
 }
 
-/** Shared face selection, registration, and copy-label state for the playground. */
 export function useTypePlayground(family: FontFamily, sync?: PlaygroundSelectionSync) {
   useRegisterFamilyFonts(family);
   const fonts = useMemo(() => uniqueFacesById(family.fonts ?? []), [family.fonts]);
   const [storedState, setStoredState] = useState(() => createPlaygroundState(fonts, family.name));
   const reconciled = useMemo(() => reconcilePlaygroundState(storedState, fonts, family.name), [family.name, fonts, storedState]);
   const activeFaceId = sync?.selectedFaceId ?? reconciled.selectedFaceId;
-  const [copyLabel, setCopyLabel] = useState('Copy CSS');
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectedFace = fonts.find((font) => font.id === activeFaceId) ?? fonts[0];
   const faceState = selectedFace ? reconciled.faces[selectedFace.id] ?? resetFaceState(selectedFace, family.name) : undefined;
   const axes = selectedFace?.isVariable ? selectedFace.variableAxes ?? [] : [];
@@ -35,16 +32,6 @@ export function useTypePlayground(family: FontFamily, sync?: PlaygroundSelection
     () => (selectedFace && axes.length === 0 ? buildPlaygroundFaceRegistration(family.name, selectedFace) : null),
     [axes.length, family.name, selectedFace],
   );
-
-  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
-  useEffect(() => {
-    if (!fixedRegistration) return;
-    const style = document.createElement('style');
-    style.id = fixedRegistration.styleId;
-    style.textContent = fixedRegistration.rule;
-    document.head.appendChild(style);
-    return () => style.remove();
-  }, [fixedRegistration]);
 
   const patchFace = useCallback((patch: Partial<FacePlaygroundState>) => {
     if (!selectedFace || !faceState) return;
@@ -61,12 +48,6 @@ export function useTypePlayground(family: FontFamily, sync?: PlaygroundSelection
     onSelectSync?.(fonts.find((font) => font.id === nextId));
   }, [family.name, fonts, onSelectSync]);
 
-  const flashCopyLabel = useCallback((ok: boolean) => {
-    setCopyLabel(ok ? 'Copied' : 'Copy failed');
-    if (copyTimer.current) clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopyLabel('Copy CSS'), 1_600);
-  }, []);
-
   return {
     fonts,
     state: { ...reconciled, selectedFaceId: activeFaceId },
@@ -75,10 +56,8 @@ export function useTypePlayground(family: FontFamily, sync?: PlaygroundSelection
     axes,
     variableFamily,
     fixedRegistration,
-    copyLabel,
     patchFace,
     selectFace,
-    flashCopyLabel,
     setStoredState: setStoredState as (value: TypePlaygroundState) => void,
     familyName: family.name,
   };

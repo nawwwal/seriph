@@ -8,6 +8,7 @@
         "deploy": "firebase deploy --only functions",
         "logs": "firebase functions:log",
         "lint": "tsc --noEmit",
+        "test": "npm run build && node --test tests/*/*.test.mjs",
         "audit:enrichment-labels": "npm run build && node lib/scripts/auditEnrichmentLabels.js",
         "jev:probe": "npm run build && node lib/scripts/jevMoodProbe.js",
         "backfill:search": "npm run build && node lib/scripts/backfillSearchVectors.js",

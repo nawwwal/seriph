@@ -1,7 +1,7 @@
 import { getStorage } from "firebase-admin/storage";
 import { FieldValue } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
-import { renderSpecimen } from "../../render/specimen";
+import { renderFamilySpecimenSheet, selectSpecimenFaces } from "../../render/specimen";
 import { embedImage, embedTexts, embeddingModelId, embeddingDims } from "../embeddings";
 import { publicBucketName } from "../../config/catalogConfig";
 import type { FontEnrichment, FontFamilyDoc } from "../../models/catalog.models";
@@ -19,20 +19,29 @@ export function buildManualMergeDisplayNameUpdate(
   };
 }
 
-/** Download the cover face and render its specimen PNG (null on any failure). */
 export async function renderFamilySpecimen(family: FontFamilyDoc): Promise<Buffer | null> {
-  const cover = family.faces.find((f) => f.id === family.coverFaceId) || family.faces[0];
-  if (!cover) return null;
+  const faces = selectSpecimenFaces(family.faces, family.coverFaceId);
+  if (faces.length === 0) return null;
   try {
-    const [buf] = await getStorage().bucket(publicBucketName()).file(cover.original.storagePath).download();
-    return renderSpecimen(buf)?.png ?? null;
+    const bucket = getStorage().bucket(publicBucketName());
+    const downloads = await Promise.all(
+      faces.map(async (face) => {
+        try {
+          const [buf] = await bucket.file(face.original.storagePath).download();
+          return { label: face.styleName || 'Regular', buffer: buf };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const valid = downloads.filter((item): item is { label: string; buffer: Buffer } => item !== null);
+    return renderFamilySpecimenSheet(valid)?.png ?? null;
   } catch (e: any) {
     logger.warn(`[enrich ${family.slug}] specimen render failed`, { message: e?.message });
     return null;
   }
 }
 
-/** Embed enrichment text (+ optional specimen image) and build the family doc update. */
 export async function buildEnrichmentUpdate(
   family: FontFamilyDoc,
   enrichment: FontEnrichment,
@@ -46,7 +55,7 @@ export async function buildEnrichmentUpdate(
       buildMoodEmbeddingText(family, enrichment),
       buildUseCaseEmbeddingText(family, enrichment),
     ], "RETRIEVAL_DOCUMENT"),
-    embedImage(resolvedSpecimen, embeddingText),
+    embedImage(resolvedSpecimen),
   ]);
   const embeddingModel = embeddingModelId();
   const embeddingVersion = `${embeddingModel}:${embeddingDims()}`;

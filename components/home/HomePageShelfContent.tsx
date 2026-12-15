@@ -15,6 +15,8 @@ type ShelfMutations = ReturnType<typeof useShelfMutations>;
 interface HomePageShelfContentProps {
   shelf: ShelfController;
   families: ShelfFamily[];
+  flatGrid?: boolean;
+  canPaginate?: boolean;
   mutations: ShelfMutations;
   mergeSuggestions: FamilyMergeSuggestion[];
   onDismissSuggestion?: (suggestionId: string) => void;
@@ -28,6 +30,8 @@ interface HomePageShelfContentProps {
 export default function HomePageShelfContent({
   shelf,
   families,
+  flatGrid = false,
+  canPaginate = true,
   mutations,
   mergeSuggestions,
   onDismissSuggestion,
@@ -50,7 +54,8 @@ export default function HomePageShelfContent({
       <ShelfState
         families={families}
         shelfMode="covers"
-        hasMore={!hasActiveFilters && shelf.hasMore}
+        flatGrid={flatGrid}
+        hasMore={canPaginate && shelf.hasMore}
         isLoadingMore={shelf.isLoadingMore}
         isRefreshing={shelf.isRefreshing}
         error={shelf.error}
@@ -60,6 +65,7 @@ export default function HomePageShelfContent({
         selectionState={mutations.selectionState}
         onEnterSelection={mutations.enterSelection}
         onToggleSelected={mutations.toggleSelection}
+        onCancelSelection={mutations.cancelSelection}
         onDeleteFamilies={mutations.requestDelete}
       />
     </>

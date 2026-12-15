@@ -10,6 +10,8 @@ import type { DurableUploadDeps, DurableUploadPhase, DurableUploadResult, Durabl
 import type { WalkedFile } from '@/utils/walkDirectoryEntries';
 import { readDurableEnabled } from '@/lib/hooks/durableRemoteConfig';
 import { createSourceProgressBridge } from '@/lib/hooks/durableSourceProgress';
+import { canUseFastIngest } from '@/lib/imports/fastIngestEndpoint';
+import { runFastIngestUpload } from '@/lib/imports/fastUploadRunner';
 import type { User } from 'firebase/auth';
 
 const KEY = 'seriph:durable-import:v1';
@@ -99,9 +101,10 @@ export interface DurableUploadRunnerHooks {
   registerClientUpload: (cancel: () => void) => () => void;
   setSourceProgress: (sourceId: string, percent: number | null) => void;
   setSourcePreviews: (previews: Array<{ sourceId: string; name: string }>) => void;
+  onFastCompleted?: () => void;
 }
 
-export function useDurableUploadRunner({ user, setNotice, registerClientUpload, setSourceProgress, setSourcePreviews }: DurableUploadRunnerHooks) {
+export function useDurableUploadRunner({ user, setNotice, registerClientUpload, setSourceProgress, setSourcePreviews, onFastCompleted }: DurableUploadRunnerHooks) {
   const [remoteConfig, setRemoteConfig] = useState<{ ownerId: string; enabled: boolean } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [progressBySource, setProgressBySource] = useState<Record<string, number>>({});
@@ -121,12 +124,19 @@ export function useDurableUploadRunner({ user, setNotice, registerClientUpload, 
     activeUpload.current = true; cancelRequested.current = false; setNotice(null); setIsUploading(true); const unregister = registerClientUpload(cancel); const recovery = saved(user.uid); const sources = prepareDurableSources(walked, recovery);
     setSourcePreviews(sources.map((source) => ({ sourceId: source.sourceId, name: source.file.name })));
     try {
+      if (canUseFastIngest(walked)) {
+        const fast = await runFastIngestUpload({ ownerId: user.uid, getIdToken: () => user.getIdToken(), walked, tasks: tasks.current, isCancelled: () => cancelRequested.current, onProgress: publishProgress });
+        if (fast) {
+          if (fast.ok) { setSourcePreviews([]); onFastCompleted?.(); }
+          return fast;
+        }
+      }
       const api = importBatchApi(await user.getIdToken());
       const result = await runDurableUpload(sources, { ...api, batchReady: (batchId) => { activeBatchId.current = batchId; }, cancelled: () => cancelRequested.current, resume: async (session, rows) => rows.map((row) => ({ ...row, accepted: true, storagePath: `intake/${user.uid}/${session.batchId}/${row.sourceId}/${filename(row.originalName)}` })), persist: (session) => sessionStorage.setItem(KEY, JSON.stringify(session)), clearPersisted: () => sessionStorage.removeItem(KEY), progress: publishProgress, clearProgress: (sourceId) => publishProgress(sourceId, null), upload: (source, file, progress) => new Promise((resolve, reject) => { if (cancelRequested.current) { reject(new Error('Upload canceled')); return; } const task = uploadBytesResumable(ref(storage, source.storagePath!), file); tasks.current.add(task); const remove = () => tasks.current.delete(task); task.on('state_changed', (snap) => progress(snap.totalBytes ? Math.round(snap.bytesTransferred / snap.totalBytes * 100) : 0), (error) => { remove(); reject(error); }, () => { remove(); progress(100); resolve(); }); }) }, recovery, user.uid);
       if (!result.ok && !result.mutationStarted) { setSourcePreviews([]); setNotice(`Import could not start: ${detail(result.error)}`); }
       else if (!result.ok && (result.phase === 'registering' || result.phase === 'sealing')) setNotice(detail(result.error));
       return result;
     } catch (error) { setSourcePreviews([]); setNotice(`Import could not start: ${detail(error)}`); return { ok: false, phase: 'setup', mutationStarted: false, error }; } finally { activeUpload.current = false; unregister(); setIsUploading(false); }
-  }, [cancel, enabled, publishProgress, registerClientUpload, setNotice, setSourcePreviews, user]);
+  }, [cancel, enabled, onFastCompleted, publishProgress, registerClientUpload, setNotice, setSourcePreviews, user]);
   return { upload, cancel, isUploading, enabled, recovery: saved(user?.uid), progressBySource };
 }
