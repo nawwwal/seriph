@@ -17,7 +17,6 @@ import { ingestFont } from "../../storage/ingest";
 interface FastFileInput {
   storagePath: string;
   filename: string;
-  contentType?: string;
 }
 
 const MAX_FAST_FILES = 24;
@@ -43,7 +42,6 @@ function parseFiles(ownerId: string, raw: unknown): FastFileInput[] | null {
     files.push({
       storagePath,
       filename,
-      ...(typeof item.contentType === "string" ? { contentType: item.contentType } : {}),
     });
   }
   return files;
@@ -92,7 +90,6 @@ export async function handleFastIngestRequest(req: Request, res: Response): Prom
         fileBuffer: buffer,
         originalFilename: file.filename,
         ownerId,
-        contentType: file.contentType,
         skipSummaryRebuild: true,
       });
       if (!result) {
