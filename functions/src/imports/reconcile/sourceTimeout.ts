@@ -2,6 +2,7 @@ import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore"
 import { enqueueImportTask, type ImportTaskPayload } from "../tasks/enqueue";
 import { importBatchRef } from "../store/paths";
 import { deliverPendingDispatch, pendingDispatch, type PendingImportDispatch } from "./pendingDispatch";
+import { reconcileDispatch, recoverStaleBatchInTx } from "./staleRecovery";
 
 export interface TimeoutSource { ownerId: string; batchId: string; sourceId: string; state: string; updatedAt: number; committedFamilyCount?: number; documentPath?: string; staleBefore?: number; }
 export interface TimeoutBatch { ownerId: string; batchId: string; documentPath?: string; pendingDispatch?: PendingImportDispatch | null; }
@@ -45,13 +46,6 @@ export async function expireSources(store: SourceTimeoutStore, clock: Clock, tim
 
 export interface FirestoreSourceTimeoutDeps { db: Firestore; enqueue?: (task: ImportTaskPayload) => Promise<unknown>; }
 const millis = (value: unknown) => typeof value === "number" ? value : value && typeof (value as { toMillis?: () => number }).toMillis === "function" ? (value as { toMillis: () => number }).toMillis() : 0;
-const reconcileDispatch = (batch: Pick<TimeoutBatch, "ownerId" | "batchId">): PendingImportDispatch => {
-  const observedAtMs = Date.now();
-  return {
-    token: `reconcile:${batch.batchId}:${observedAtMs}`,
-    task: { kind: "reconcile_batch", ownerId: batch.ownerId, batchId: batch.batchId, resourceId: batch.batchId, observedAtMs },
-  };
-};
 
 export function firestoreSourceTimeoutStore(deps: FirestoreSourceTimeoutDeps): SourceTimeoutStore {
   const enqueue = deps.enqueue ?? ((task) => enqueueImportTask(task));
@@ -84,21 +78,7 @@ export function firestoreSourceTimeoutStore(deps: FirestoreSourceTimeoutDeps): S
     },
     async recoverStaleBatch(batch, staleBefore) {
       if (!batch.documentPath) return false;
-      return deps.db.runTransaction(async (tx) => {
-        const ref = deps.db.doc(batch.documentPath!); const snapshot = await tx.get(ref);
-        if (!snapshot.exists || snapshot.data()?.outcome !== "active" || millis(snapshot.data()?.updatedAt) > staleBefore) return false;
-        if (pendingDispatch(snapshot.data()?.pendingDispatch)) return true;
-        const [sources, items, plans] = await Promise.all([tx.get(ref.collection("sources")), tx.get(ref.collection("items")), tx.get(ref.collection("plans").limit(1))]);
-        const source = sources.docs.find((doc) => ["uploaded", "discovering"].includes(String(doc.data().state)));
-        const item = items.docs.find((doc) => String(doc.data().state) === "discovered");
-        const task: ImportTaskPayload | null = source ? { kind: "discover_source", ownerId: batch.ownerId, batchId: batch.batchId, resourceId: source.id, ...(Number.isSafeInteger(source.data().uploadedSize) ? { sourceSize: source.data().uploadedSize } : {}) }
-          : item ? { kind: "discover_item", ownerId: batch.ownerId, batchId: batch.batchId, resourceId: item.id, planVersion: 1 }
-          : sources.docs.length > 0 && sources.docs.every((doc) => ["discovered", "failed", "canceled", "timed_out"].includes(String(doc.data().state))) && items.docs.length > 0 && items.docs.every((doc) => ["classified", "applied", "duplicate", "review", "discarded", "failed"].includes(String(doc.data().state))) && plans.empty ? { kind: "finalize_plan", ownerId: batch.ownerId, batchId: batch.batchId, resourceId: batch.batchId } : null;
-        const pending = task ? { token: `recovery:${task.kind}:${task.resourceId}`, task } : reconcileDispatch(batch);
-        batch.pendingDispatch = pending;
-        tx.update(ref, task ? { pendingDispatch: pending, recovery: { state: "queued", task: task.kind, updatedAt: FieldValue.serverTimestamp() }, updatedAt: FieldValue.serverTimestamp() } : { outcome: "failed", status: "stalled", failureCode: "stale_batch", stalledAt: FieldValue.serverTimestamp(), reconciliation: { state: "scheduled", requestedAt: FieldValue.serverTimestamp() }, pendingDispatch: pending, updatedAt: FieldValue.serverTimestamp() });
-        return true;
-      });
+      return recoverStaleBatchInTx(deps.db, { ...batch, documentPath: batch.documentPath }, staleBefore, enqueue);
     },
     async markTimedOut(source) {
       const staleBefore = source.staleBefore;

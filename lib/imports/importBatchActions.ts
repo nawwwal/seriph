@@ -39,7 +39,7 @@ export function canRetryImportTarget(data: Record<string, unknown>): boolean {
   const error = isRecord(data.error) ? data.error : null;
   const retryable = data.retryable === true || error?.retryable === true;
   const unapplied = data.applied !== true && !['applied', 'committed', 'duplicate'].includes(state);
-  return state === 'failed' && retryable && attempts !== undefined && maxAttempts !== undefined && attempts < maxAttempts && unapplied;
+  return ['failed', 'replan_required'].includes(state) && retryable && attempts !== undefined && maxAttempts !== undefined && attempts < maxAttempts && unapplied;
 }
 
 type Envelope<T> = { data?: T; error?: { message?: string } };

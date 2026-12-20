@@ -95,7 +95,10 @@ export const queueBatchRecovery = onDocumentWritten({
     return;
   }
   const before = event.data?.before;
-  const dueAtMs = batchRecoveryDue(before?.data() as Data, afterData, before?.updateTime?.toMillis(), observedAtMs);
+  const beforeData = before?.data() as Data;
+  const onlyClearedDispatch = beforeData?.outcome === "active" && Boolean(pendingDispatch(beforeData?.pendingDispatch)) && !pendingDispatch(afterData?.pendingDispatch);
+  if (onlyClearedDispatch) return;
+  const dueAtMs = batchRecoveryDue(beforeData, afterData, before?.updateTime?.toMillis(), observedAtMs);
   if (dueAtMs === undefined) return;
   await queue({ kind: "recover_batch", ownerId: event.params.ownerId, batchId: event.params.batchId,
     resourceId: event.params.batchId, eventId: event.id, observedAtMs, dueAtMs });

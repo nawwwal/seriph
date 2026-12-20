@@ -7,7 +7,7 @@ export interface BatchFeedListener { subscribeActive(rows: BatchFeedRows, error:
 export interface BatchFeedPage { batches: unknown[]; nextCursor: string | null; }
 export interface BatchFeedApi { list(cursor: string | null): Promise<BatchFeedPage>; }
 export interface BatchFeedState { batches: ImportBatchSummary[]; activeCount: number; transport: 'realtime' | 'polling'; nextCursor: string | null; }
-interface Options { listener: BatchFeedListener; api: BatchFeedApi; onChange?: (state: BatchFeedState) => void; onCompletion?: (event: FamiliesAppliedEvent) => void; }
+interface Options { listener: BatchFeedListener; api: BatchFeedApi; onChange?: (state: BatchFeedState) => void; onCompletion?: (event: FamiliesAppliedEvent) => void; onTerminal?: (batch: ImportBatchSummary) => void; }
 
 const POLL_INTERVAL = 8_000;
 const emptyState = (): BatchFeedState => ({ batches: [], activeCount: 0, transport: 'realtime', nextCursor: null });
@@ -17,7 +17,7 @@ const mapped = (value: unknown[]) => value.map((row) => mapImportBatch(row)).fil
 export function createBatchFeedController(options: Options) {
   let started = false; let transport: BatchFeedState['transport'] = 'realtime'; let active: ImportBatchSummary[] = []; let terminal: ImportBatchSummary[] = []; let fallback: ImportBatchSummary[] = []; let older: ImportBatchSummary[] = []; let nextCursor: string | null = null; let historyLoaded = false; let timer: ReturnType<typeof setTimeout> | null = null; let stops: Unsubscribe[] = []; let previous = new Map<string, ImportBatchSummary>();
   const state = (): BatchFeedState => { const batches = mergeImportBatches(active, terminal, fallback, older); return { batches, activeCount: batches.filter((batch) => batch.outcome === 'active').length, transport, nextCursor }; };
-  const publish = () => { const next = state(); next.batches.forEach((batch) => { const event = familiesAppliedTransition(previous.get(batch.batchId), batch); if (event) options.onCompletion?.(event); }); previous = new Map(next.batches.map((batch) => [batch.batchId, batch])); options.onChange?.(next); };
+  const publish = () => { const next = state(); next.batches.forEach((batch) => { const prev = previous.get(batch.batchId); const event = familiesAppliedTransition(prev, batch); if (event) options.onCompletion?.(event); if (prev?.outcome === 'active' && batch.outcome !== 'active' && batch.outcome !== 'canceled') options.onTerminal?.(batch); }); previous = new Map(next.batches.map((batch) => [batch.batchId, batch])); options.onChange?.(next); };
   const stopTimer = () => { if (timer) clearTimeout(timer); timer = null; };
   const stopListeners = () => { stops.forEach((stop) => stop()); stops = []; };
   const schedule = () => { stopTimer(); if (started && transport === 'polling') timer = setTimeout(() => { void refresh(); }, POLL_INTERVAL); };

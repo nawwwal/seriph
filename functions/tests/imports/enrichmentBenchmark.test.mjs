@@ -22,7 +22,7 @@ function createSimulation(gated) {
   const items = Array.from({ length: ITEMS }, (_, i) => ({ status: "applied", itemId: `item-${i}`, role: "font" }));
   const plans = [{ status: "applied", familyIds: Array.from({ length: FAMILIES }, (_, i) => `fam-${i}`) }];
   const mutations = Array.from({ length: FAMILIES }, (_, i) => ({ status: "committed", familyId: `fam-${i}` }));
-  const applyTasks = Array.from({ length: FAMILIES }, () => ({ status: "applied" }));
+  const applyTasks = Array.from({ length: FAMILIES }, () => ({ status: "enqueued" }));
   const jobs = Array.from({ length: FAMILIES }, (_, i) => ({ ownerId: "u1", batchId: "b1", jobId: `j-${i}`, state: undefined }));
 
   const makeQuery = (startIdx = 0, limitN = Infinity) => ({
@@ -74,7 +74,9 @@ function createSimulation(gated) {
     listApplyTasks: async () => { otherReads += applyTasks.length; return applyTasks; },
     writeBatch: async (_ref, update) => {
       batchWrites += 1; const beforeDoc = batchDoc; const beforeMs = clock; clock += 1_000;
-      batchDoc = { ...batchDoc, ...update };
+      const next = { ...batchDoc, ...update };
+      for (const [k, v] of Object.entries(next)) if (v && typeof v === "object" && "isEqual" in v) delete next[k];
+      batchDoc = next;
       onBatchWrite(beforeDoc, beforeMs, batchDoc, clock);
     },
     rebuildSummary: async (ownerId, batchId, count) => {
@@ -87,9 +89,11 @@ function createSimulation(gated) {
   return {
     async run() {
       for (const state of WRITES_PER_FAMILY) {
-        for (const job of jobs) {
+        for (let i = 0; i < jobs.length; i += 1) {
+          const job = jobs[i];
           const before = job.state ? { ...job } : undefined;
           job.state = state;
+          if (state === "complete") applyTasks[i].status = "applied";
           const after = { ...job };
           if (gated && !shouldReconcileEnrichmentTransition(before, after)) continue;
           triggerRuns += 1;

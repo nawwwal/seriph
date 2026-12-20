@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { AlertTriangle, ArrowUpRight, Check, LoaderCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import {
@@ -10,6 +11,7 @@ import {
   redactImportDisplayText,
   type ImportBatchActionClient,
 } from '@/lib/imports/importBatchActions';
+import { importReasonCopy } from '@/lib/imports/importCopy';
 import type { ImportBatchChild } from '@/lib/imports/mapImportBatch';
 import type { RetryTarget } from '@/models/import-batch.models';
 
@@ -37,10 +39,18 @@ export default function UploadFamilyRow({ family, batchId, actions }: UploadFami
   const retryTarget = target(data);
   const familyName = text(data, ['familyName', 'intendedFamily', 'name'], 'Unnamed family');
   const familySlug = strValue(data, ['familySlug', 'familyPlanId', 'id', 'familyId']);
-  const catalogueApplied = data.applied === true || strValue(data, ['catalogueState', 'catalogState']) === 'applied';
-  const familyHref = catalogueApplied && familySlug ? `/family/${encodeURIComponent(familySlug)}` : null;
+  const catalogueState = strValue(data, ['catalogueState', 'catalogState']) ?? '';
+  const applied = data.applied === true || catalogueState === 'applied';
+  const isIssue = ['review', 'failed', 'replan_required'].includes(catalogueState) || ['review', 'failed'].includes(String(data.state ?? ''));
+  const familyHref = applied && familySlug ? `/family/${encodeURIComponent(familySlug)}` : null;
   const stylesTotal = count(data, 'styleCount', 'faces');
-  const canRetry = Boolean(actions && retryTarget && canRetryImportTarget(data));
+  const styleLabel = `${stylesTotal} ${stylesTotal === 1 ? 'style' : 'styles'}`;
+  const stateLabel = applied
+    ? 'Added'
+    : isIssue
+      ? importReasonCopy(data.reasonCode, catalogueState === 'review' ? 'Could not be added automatically' : 'Could not be added')
+      : 'Adding…';
+  const canRetry = Boolean(actions && retryTarget && !batchId.startsWith('fast-') && canRetryImportTarget(data));
 
   const retry = async () => {
     if (!actions || !retryTarget || !canRetryImportTarget(data)) return;
@@ -57,21 +67,29 @@ export default function UploadFamilyRow({ family, batchId, actions }: UploadFami
 
   return (
     <article
-      className="rule flex items-center justify-between gap-3 rounded-[var(--radius)] px-3 py-2"
+      className="flex items-center gap-3 rounded-[var(--radius)] px-2.5 py-2 hover:bg-[color-mix(in_srgb,var(--ink)_4%,transparent)] transition-colors"
       data-upload-family-row={retryTarget?.kind === 'family' ? retryTarget.familyPlanId : undefined}
     >
-      <div className="min-w-0">
+      {applied ? (
+        <Check size={14} className="shrink-0 text-[var(--success)]" aria-hidden="true" />
+      ) : isIssue ? (
+        <AlertTriangle size={14} className={`shrink-0 ${catalogueState === 'review' ? 'text-[var(--warning)]' : 'text-[var(--danger)]'}`} aria-hidden="true" />
+      ) : (
+        <LoaderCircle size={14} className="shrink-0 animate-spin motion-reduce:animate-none opacity-65" aria-hidden="true" />
+      )}
+      <div className="min-w-0 flex-1">
         {familyHref ? (
-          <Link href={familyHref} className="block truncate text-sm font-bold underline decoration-1 underline-offset-2 theme-focus-ring">
-            {familyName}
+          <Link href={familyHref} className="group inline-flex max-w-full items-center gap-1 truncate text-sm font-bold theme-focus-ring">
+            <span className="truncate group-hover:underline underline-offset-2">{familyName}</span>
+            <ArrowUpRight size={12} className="shrink-0 opacity-50 group-hover:opacity-100" aria-hidden="true" />
           </Link>
         ) : (
           <h4 className="truncate text-sm font-bold">{familyName}</h4>
         )}
-        <p className="text-xs opacity-65">
-          {stylesTotal} {stylesTotal === 1 ? 'style' : 'styles'}
+        <p className={`truncate text-xs tabular-nums ${isIssue ? 'text-[var(--danger)]' : 'opacity-65'}`}>
+          {styleLabel} · {stateLabel}
         </p>
-        {error && <p className="mt-1 text-xs text-[var(--danger)]" role="alert">{error}</p>}
+        {error && <p className="mt-0.5 text-xs text-[var(--danger)]" role="alert">{error}</p>}
       </div>
       {canRetry && (
         <Button type="button" size="sm" tone="warning" disabled={pending} onClick={() => void retry()}>

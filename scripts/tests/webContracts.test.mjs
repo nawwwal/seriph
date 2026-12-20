@@ -31,6 +31,9 @@ function loadTs(filePath) {
 
 const { quoteCssFontFamily } = loadTs(resolve(rootDir, 'lib/utils/cssFont.ts'));
 const { rankLocalSearch } = loadTs(resolve(rootDir, 'lib/search/localSearch.ts'));
+const { importStatus, currentImportPercent } = loadTs(resolve(rootDir, 'lib/imports/importStatus.ts'));
+const { importReasonCopy } = loadTs(resolve(rootDir, 'lib/imports/importCopy.ts'));
+const { uploadTrayPresentation } = loadTs(resolve(rootDir, 'components/upload/uploadTrayPresentation.ts'));
 
 test('quoteCssFontFamily escapes quotes, backslashes, and control characters', () => {
   assert.equal(quoteCssFontFamily("Inter's \\ Mono\n"), "'Inter\\'s \\\\ Mono'");
@@ -51,4 +54,32 @@ test('rankLocalSearch prevents "serif" queries from matching Sans Serif fonts', 
   ];
   const results = rankLocalSearch(items, 'serif', 10);
   assert.deepEqual(results.map((r) => r.slug), ['caslon']);
+});
+
+test('importStatus stays active until succeeded and computes application progress', () => {
+  const active = {
+    batchId: 'b1', ownerId: 'u1', label: 'Browser import', expectedSourceCount: 19, outcome: 'active',
+    counters: { sources: 19, discoveredItems: 19, fonts: 19, families: 3, duplicates: 0, review: 0, warnings: 0, failures: 0 },
+    phases: { application: { state: 'applying', total: 19, completed: 10, applied: 3, review: 7, failed: 0 } },
+    createdAt: 1, updatedAt: 2,
+  };
+  assert.equal(importStatus(active, false), 'Adding fonts');
+  assert.equal(currentImportPercent(active), 64);
+  const done = { ...active, outcome: 'succeeded' };
+  assert.equal(importStatus(done, false), 'Added');
+  assert.equal(currentImportPercent(done), 100);
+});
+
+test('importReasonCopy and uploadTrayPresentation use plain human language', () => {
+  assert.equal(importReasonCopy('invalid_plan'), 'Could not verify this family');
+  assert.equal(importReasonCopy('some_internal_enum_code'), 'Could not be added');
+  const batch = {
+    batchId: 'b1', ownerId: 'u1', label: 'Browser import', expectedSourceCount: 19, outcome: 'needs_review',
+    counters: { sources: 19, discoveredItems: 19, fonts: 19, families: 3, duplicates: 0, review: 16, warnings: 0, failures: 0 },
+    phases: { application: { state: 'partial', total: 19, completed: 19, applied: 3, review: 16, failed: 0 } },
+    createdAt: 1, updatedAt: 2,
+  };
+  const view = uploadTrayPresentation({ batch, families: [], sources: [], status: 'Import issue' });
+  assert.equal(view.triggerLabel, '16 issues');
+  assert.equal(view.detail, "3 added · 16 couldn't be added");
 });

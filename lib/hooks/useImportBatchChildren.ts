@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
 import { mapImportBatchChildren, type ImportBatchChildren } from '@/lib/imports/mapImportBatch';
 import { createImportBatchChildrenController, type ImportBatchChildrenApi, type ImportBatchChildrenListener } from '@/lib/imports/importBatchChildrenController';
@@ -13,8 +13,12 @@ export { CHILDREN_LOAD_CANCELLED, createImportBatchChildrenController } from '@/
 function firestoreChildrenListener(uid: string): ImportBatchChildrenListener {
   return {
     subscribe(batchId, kind, rows, error) {
+      if (kind === 'batch') {
+        const ref = doc(db, 'users', uid, 'importBatches', batchId);
+        return onSnapshot(ref, (snap) => rows(snap.exists() ? [{ id: snap.id, ...snap.data() }] : []), error);
+      }
       const ref = collection(db, 'users', uid, 'importBatches', batchId, kind);
-      return onSnapshot(query(ref, orderBy('__name__'), limit(50)), (snapshot) => rows(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }))), error);
+      return onSnapshot(query(ref, orderBy('__name__'), limit(50)), (snapshot) => rows(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))), error);
     },
   };
 }

@@ -66,15 +66,20 @@ test("rebuildCatalogSummary pre-check skips fontfamilies reads when invalidation
 test("reconcileBatch suppresses no-op writes and writes when fields or cleanup change", async () => {
   let stored = undefined; let writes = 0; let cleanups = 0;
   const ref = { path: "users/u1/importBatches/b1", get: async () => ({ exists: Boolean(stored), data: () => stored }) };
-  let enrichState = "analyzing";
+  let applyState = "enqueued"; let enrichState = "analyzing";
   const deps = {
     listSources: async () => [{ state: "discovered", storagePath: "intake/u1/b1/a.zip" }],
     listItems: async () => [{ status: "applied", itemId: "i1", role: "font" }],
     listPlans: async () => [{ status: "applied", familyIds: ["f1"] }],
     listMutations: async () => [{ status: "committed", familyId: "f1" }],
     listEnrichments: async () => [{ state: enrichState }],
-    listApplyTasks: async () => [{ status: "applied" }],
-    writeBatch: async (_ref, update) => { writes += 1; stored = { ...stored, ...update }; },
+    listApplyTasks: async () => [{ status: applyState }],
+    writeBatch: async (_ref, update) => {
+      writes += 1;
+      const next = { ...stored, ...update };
+      for (const [k, v] of Object.entries(next)) if (v && typeof v === "object" && "isEqual" in v) delete next[k];
+      stored = next;
+    },
     rebuildSummary: async () => {},
     deleteContainers: async (_ref, paths) => { cleanups += 1; return paths.map((path) => ({ path, kind: "deleted" })); },
   };
@@ -83,6 +88,7 @@ test("reconcileBatch suppresses no-op writes and writes when fields or cleanup c
   assert.equal(cleanups, 0);
   await reconcileBatch(ref, deps);
   assert.equal(writes, 1);
+  applyState = "applied";
   enrichState = "complete";
   const finalResult = await reconcileBatch(ref, deps);
   assert.equal(writes, 2);

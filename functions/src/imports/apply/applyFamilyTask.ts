@@ -49,7 +49,7 @@ export async function applyFamilyTask(payload: ImportTaskPayload, deps: ApplyFam
   if (!planSnap.exists) return { kind: "failed", retryable: true, errorCode: "plan_missing" };
   const stored = planSnap.data() as ImportPlan;
   const plan: ImportPlan = {
-    ownerId: stored.ownerId, batchId: stored.batchId, planVersion: stored.planVersion, state: stored.state,
+    ownerId: stored.ownerId, batchId: stored.batchId, planVersion: stored.planVersion, state: "validated",
     items: stored.items, families: stored.families, reviewItems: stored.reviewItems, contentHash: stored.contentHash,
   };
   const family = plan.families.find((entry) => entry.familyId === payload.resourceId);
