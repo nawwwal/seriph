@@ -93,6 +93,7 @@ export async function handleFastIngestRequest(req: Request, res: Response): Prom
         originalFilename: file.filename,
         ownerId,
         contentType: file.contentType,
+        skipSummaryRebuild: true,
       });
       if (!result) {
         failed.push({ filename: file.filename, error: "Unsupported or corrupted font file" });

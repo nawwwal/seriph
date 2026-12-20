@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { useImportBatchChildren } from '@/lib/hooks/useImportBatchChildren';
 import { useImportBatchFeed } from '@/lib/hooks/useImportBatchFeed';
 import { useDurableUploadRunner } from '@/lib/imports/durableUploadRunner';
+import { buildFastBatchSnapshot, notifyBatchTerminal, notifyFastComplete, type FastBatchSnapshot } from '@/lib/imports/importNotifications';
+import type { ImportBatchSummary } from '@/lib/imports/mapImportBatch';
+import type { DurableUploadResult } from '@/models/import-batch.models';
+import type { WalkedFile } from '@/utils/walkDirectoryEntries';
 import type { UploadRuntimeHandles, UploadRuntimeSnapshot } from '@/lib/contexts/uploadContextTypes';
 
 export interface UploadRuntimeBridgeProps {
@@ -30,34 +34,57 @@ export default function UploadRuntimeBridge({
   onStateChange,
   onHandlesChange,
 }: UploadRuntimeBridgeProps) {
-  const feed = useImportBatchFeed({ user, isAuthLoading, onCompletion: notifyCompleted });
-  const childStatus = useImportBatchChildren({ user, isAuthLoading });
-  const runner = useDurableUploadRunner({
+  const [fastBatch, setFastBatch] = useState<FastBatchSnapshot | null>(null);
+  const handleTerminal = useCallback((batch: ImportBatchSummary) => {
+    notifyCompleted();
+    notifyBatchTerminal(batch);
+  }, [notifyCompleted]);
+  const handleFastCompleted = useCallback((result: Extract<DurableUploadResult, { ok: true }>) => {
+    setFastBatch(buildFastBatchSnapshot(user.uid, result));
+    notifyCompleted();
+    notifyFastComplete(result);
+  }, [notifyCompleted, user.uid]);
+
+  const feed = useImportBatchFeed({ user, isAuthLoading, onCompletion: notifyCompleted, onTerminal: handleTerminal });
+  const { children: batchChildren, loadChildren, refreshChildren, collapse } = useImportBatchChildren({ user, isAuthLoading });
+  const handleBatchReady = useCallback((batchId: string) => {
+    void loadChildren(batchId).catch(() => undefined);
+  }, [loadChildren]);
+  const { upload: runnerUpload, cancel: runnerCancel, isUploading, recovery, enabled } = useDurableUploadRunner({
     user,
     setNotice,
     registerClientUpload,
     setSourceProgress,
     setSourcePreviews,
-    onFastCompleted: notifyCompleted,
+    onBatchReady: handleBatchReady,
+    onFastCompleted: handleFastCompleted,
   });
 
+  const upload = useCallback(async (files: WalkedFile[]) => {
+    setFastBatch(null);
+    return runnerUpload(files);
+  }, [runnerUpload]);
+
   const handles = useMemo<UploadRuntimeHandles>(() => ({
-    upload: runner.upload,
-    cancel: runner.cancel,
-    loadChildren: childStatus.loadChildren,
-    refreshChildren: childStatus.refreshChildren,
-    collapseChildren: childStatus.collapse,
-  }), [childStatus.collapse, childStatus.loadChildren, childStatus.refreshChildren, runner.cancel, runner.upload]);
+    upload,
+    cancel: runnerCancel,
+    loadChildren,
+    refreshChildren,
+    collapseChildren: collapse,
+  }), [collapse, loadChildren, refreshChildren, runnerCancel, upload]);
 
   useEffect(() => {
+    const ownedFast = fastBatch && fastBatch.summary.ownerId === user.uid ? fastBatch : null;
+    const batches = ownedFast ? [ownedFast.summary, ...feed.batches] : feed.batches;
+    const childrenByBatch = ownedFast ? { ...batchChildren, [ownedFast.summary.batchId]: ownedFast.children } : batchChildren;
     onStateChange(user.uid, {
-      batches: feed.batches,
-      childrenByBatch: childStatus.children,
-      isUploading: runner.isUploading,
-      recovery: runner.recovery,
-      uploadEnabled: runner.enabled,
+      batches,
+      childrenByBatch,
+      isUploading,
+      recovery,
+      uploadEnabled: enabled,
     });
-  }, [childStatus.children, feed.batches, onStateChange, runner.enabled, runner.isUploading, runner.recovery, user.uid]);
+  }, [batchChildren, enabled, fastBatch, feed.batches, isUploading, onStateChange, recovery, user.uid]);
 
   useEffect(() => {
     onHandlesChange(user.uid, handles);

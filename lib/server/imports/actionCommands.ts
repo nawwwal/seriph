@@ -49,11 +49,9 @@ const payload = (target: ImportBatchActionTarget, command: ImportActionCommand, 
 };
 const reset = (target: ImportBatchActionTarget, attempts: number) => target.kind === 'source'
   ? { state: 'uploaded', retryCount: attempts, leaseExpiresAt: null }
-  : target.kind === 'item'
-    ? { state: 'discovered', attempts, leaseExpiresAt: null }
-    : target.kind === 'enrichment'
-      ? { state: 'queued', attempt: attempts, leaseId: FieldValue.delete(), leaseExpiresAt: FieldValue.delete(), failureCode: FieldValue.delete() }
-      : { state: 'pending', status: 'pending', attempts, leaseExpiresAt: null };
+  : target.kind === 'item' ? { state: 'discovered', attempts, leaseExpiresAt: null }
+  : target.kind === 'enrichment' ? { state: 'queued', attempt: attempts, leaseId: FieldValue.delete(), leaseExpiresAt: FieldValue.delete(), failureCode: FieldValue.delete() }
+  : { state: 'pending', status: 'pending', attempts, leaseExpiresAt: null };
 
 export async function retryImportTarget(store: ImportActionStore, command: ImportActionCommand, now = new Date()): Promise<RetryActionResult> {
   let deliver = false;
@@ -65,13 +63,18 @@ export async function retryImportTarget(store: ImportActionStore, command: Impor
     const target = await tx.getTarget(command.ownerId, command.batchId, ref(command.target), planVersion ?? undefined);
     if (!target || target.ownerId !== command.ownerId || target.batchId !== command.batchId) return conflict('target_not_found');
     if (applied(target)) return conflict('already_applied');
-    if (!['failed', 'error', 'timed_out'].includes(target.state) || (!target.retryable && (target as { error?: { retryable?: unknown } }).error?.retryable !== true && target.kind !== 'enrichment')) return conflict('not_retryable');
+    const isRetryableState = target.kind === 'family' ? ['failed', 'error', 'timed_out', 'replan_required', 'review'].includes(target.state) : ['failed', 'error', 'timed_out'].includes(target.state);
+    const retryableFlag = target.retryable === true || (target as { error?: { retryable?: unknown } }).error?.retryable === true;
+    if (!isRetryableState || (target.state === 'review' && target.retryable !== true) || (!retryableFlag && target.kind !== 'enrichment' && target.state !== 'replan_required')) return conflict('not_retryable');
     const attempts = integer(target.attempts, 0); const max = integer(target.maxAttempts, 3); const expires = lease(target.leaseExpiresAt); if (attempts === null || max === null || expires === undefined) return conflict('invalid_retry_state');
     if (attempts >= max) return conflict('attempts_exhausted'); if (expires && expires > now) return conflict('lease_active');
     const nextAttempt = attempts + 1;
     const taskPayload = payload(target, command, nextAttempt); if (!taskPayload) return conflict('invalid_retry_state');
     const task: ImportStageTask = { taskId: importTaskName(taskPayload), payload: taskPayload };
     await tx.updateTarget(target, reset(target, nextAttempt));
+    if (['failed', 'partial', 'needs_review'].includes(String(batch.outcome))) {
+      await tx.updateBatch(command.ownerId, command.batchId, { outcome: 'active', status: 'active', stalledAt: FieldValue.delete(), failureCode: FieldValue.delete(), recovery: { state: 'idle', attempts: 0, updatedAt: FieldValue.serverTimestamp() } });
+    }
     const queued: RetryActionResult = { kind: 'queued', task };
     await tx.setReceipt(command.ownerId, command.idempotencyKey, { fingerprint: mark, result: queued, delivered: false });
     deliver = true;

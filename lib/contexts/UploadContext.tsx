@@ -40,6 +40,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const uid = user?.uid ?? '';
   const canReadIngests = !isLoading && Boolean(uid);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isTrayOpen, setTrayOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [isClientUploading, setIsClientUploading] = useState(false);
   const [sourceProgress, setSourceProgressState] = useState<Record<string, number>>({});
@@ -88,7 +89,6 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     clientCancel.current = cancel; setIsClientUploading(true);
     return () => { if (clientCancel.current !== cancel) return; clientCancel.current = null; setIsClientUploading(false); };
   }, []);
-
   const onRuntimeStateChange = useCallback((ownerId: string, snapshot: UploadRuntimeSnapshot) => { setRuntimeState({ ownerId, snapshot }); }, []);
   const onRuntimeHandlesChange = useCallback((ownerId: string, handles: UploadRuntimeHandles | null) => {
     if (!handles) { if (handlesRef.current?.ownerId === ownerId) handlesRef.current = null; return; }
@@ -109,6 +109,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [canReadIngests, uid]);
 
   const upload = useCallback(async (files: WalkedFile[]): Promise<DurableUploadResult> => {
+    setTrayOpen(true);
     if (!canReadIngests || !uid || files.length === 0) return { ok: false, phase: 'setup', mutationStarted: false, error: new Error('Durable upload is unavailable') };
     try { return await (await waitForRuntime()).upload(files); }
     catch (error) { return { ok: false, phase: 'setup', mutationStarted: false, error }; }
@@ -125,12 +126,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const state = useMemo<UploadContextState>(() => ({
     batches: canReadIngests ? activeRuntime.batches : [],
     childrenByBatch: canReadIngests ? activeRuntime.childrenByBatch : {},
-    notice, isImportOpen, isClientUploading: isClientUploading || activeRuntime.isUploading,
+    notice, isImportOpen, isTrayOpen, isClientUploading: isClientUploading || activeRuntime.isUploading,
     sourceProgress, sourcePreviews, recovery: canReadIngests ? activeRuntime.recovery : null,
-  }), [activeRuntime, canReadIngests, isClientUploading, isImportOpen, notice, sourcePreviews, sourceProgress]);
+  }), [activeRuntime, canReadIngests, isClientUploading, isImportOpen, isTrayOpen, notice, sourcePreviews, sourceProgress]);
 
   const actions = useMemo<UploadContextActions>(() => ({
-    setNotice, openImport, closeImport, upload, registerClientUpload, cancelClientUpload,
+    setNotice, openImport, closeImport, setTrayOpen, upload, registerClientUpload, cancelClientUpload,
     setSourceProgress, setSourcePreviews, loadChildren, refreshChildren, collapseChildren, onCompleted,
   }), [cancelClientUpload, closeImport, collapseChildren, loadChildren, onCompleted, openImport, refreshChildren, registerClientUpload, setSourceProgress, upload]);
 

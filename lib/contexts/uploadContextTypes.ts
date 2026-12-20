@@ -9,6 +9,7 @@ export interface UploadContextState {
   childrenByBatch: Record<string, ImportBatchChildren>;
   notice: string | null;
   isImportOpen: boolean;
+  isTrayOpen: boolean;
   isClientUploading: boolean;
   sourceProgress: Record<string, number>;
   sourcePreviews: UploadSourcePreview[];
@@ -19,6 +20,7 @@ export interface UploadContextActions {
   setNotice: (notice: string | null) => void;
   openImport: () => void;
   closeImport: () => void;
+  setTrayOpen: (open: boolean) => void;
   upload: (files: WalkedFile[]) => Promise<DurableUploadResult>;
   registerClientUpload: (cancel: () => void) => () => void;
   cancelClientUpload: () => void;

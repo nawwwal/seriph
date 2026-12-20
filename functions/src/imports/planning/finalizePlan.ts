@@ -113,7 +113,7 @@ export async function finalizePlanTask(payload: ImportTaskPayload, db: Firestore
   const saved = await saveValidatedPlan(db, built, { enqueue: async () => undefined, enqueueTasks: false });
   if (saved.kind === "batch_missing" || saved.kind === "canceled") return { status: 204 };
   if (saved.plan.families.filter((entry) => entry.clean).length === 0) {
-    await batch.collection("plans").doc(String(saved.planVersion)).set({ state: saved.plan.reviewItems.length || unparseableIds.length ? "partial" : "applied", updatedAt: new Date() }, { merge: true });
+    await batch.collection("plans").doc(String(saved.planVersion)).set({ executionState: saved.plan.reviewItems.length || unparseableIds.length ? "partial" : "applied", updatedAt: new Date() }, { merge: true });
     await (dependencies.enqueueReconcile ?? enqueueImportTask)({ kind: "reconcile_batch", ownerId: payload.ownerId, batchId: payload.batchId, resourceId: payload.batchId, observedAtMs: Date.now() });
     return { status: 204 };
   }

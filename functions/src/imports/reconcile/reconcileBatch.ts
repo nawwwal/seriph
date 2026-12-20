@@ -7,7 +7,7 @@ import { rebuildCatalogSummary } from "../../storage/catalogSummary";
 import { AggregateReadOverflowError, readQueryPages } from "../../storage/paginatedRead";
 import type { ImportTaskPayload } from "../tasks/enqueue";
 import { isImportBatchCanceled } from "../tasks/cancellation";
-import { appliedFamilies, enrichmentTerminal, issue, itemTerminal, list, mutationTerminal, ownerBatch, overflowReview, planTerminal, rebuildOnce, rowValue, sourceTerminal, verifiedPath } from "./reconcileBatchSupport";
+import { applicationPhase, appliedFamilies, applyTaskFamilyId, applyTaskReviewId, applyTaskTerminal, issue, itemTerminal, list, mutationTerminal, ownerBatch, overflowReview, planTerminal, rebuildOnce, rowValue, sourceTerminal, verifiedPath } from "./reconcileBatchSupport";
 import { ENRICHMENT_JOBS_COLLECTION } from "../../enrichment/jobs/jobStore";
 
 export type BatchRef = Pick<DocumentReference, "path">;
@@ -54,40 +54,54 @@ export async function reconcileBatch(ref: BatchRef, deps: ReconcileBatchDependen
   const batchData = typeof (ref as DocumentReference).get === "function" ? (await (ref as DocumentReference).get()).data() as TerminalRecord | undefined : undefined;
   const planningFailure = (batchData?.phases as TerminalRecord | undefined)?.planning as TerminalRecord | undefined;
   const planningFailed = planningFailure?.state === "failed";
-  const families = appliedFamilies(plans, mutations);
+  const families = appliedFamilies(plans, mutations, applyTasks);
   const reviewIds = new Set(items.filter((row) => rowValue(row) === "review").map((row, index) => typeof row.itemId === "string" ? row.itemId : `item:${index}`));
   plans.flatMap((row) => list(row, "reviewItems")).forEach((review, index) => reviewIds.add(typeof review === "object" && review !== null && typeof (review as TerminalRecord).itemId === "string" ? (review as TerminalRecord).itemId as string : `plan-review:${index}`));
+  const reviewTasks = applyTasks.filter((row) => rowValue(row) === "review");
+  const reviewDetails = reviewTasks.map((row) => ({ familyId: applyTaskFamilyId(row) ?? null, reasonCode: String((row.result as TerminalRecord | undefined)?.reasonCode ?? row.lastError ?? "needs_review") }));
+  reviewTasks.forEach((row, index) => reviewIds.add(applyTaskReviewId(row, index)));
   const reviewItems = reviewIds.size;
   const warnings = [...issue([...sources, ...items, ...plans, ...mutations, ...enrichments, ...applyTasks], "warnings"), ...issue([...sources, ...items, ...plans, ...mutations, ...enrichments, ...applyTasks], "warning")];
   const failures = [...issue([...sources, ...items, ...plans, ...mutations, ...enrichments, ...applyTasks], "failures"), ...issue([...sources, ...items, ...plans, ...mutations, ...enrichments, ...applyTasks], "error"), ...(planningFailed ? [planningFailure?.error ?? { code: "planning_failed" }] : [])];
   const duplicateCount = items.filter((row) => ["duplicate", "deduplicate"].includes(rowValue(row))).length;
-  const canceled = [...sources, ...items, ...plans, ...mutations, ...enrichments, ...applyTasks].filter((row) => rowValue(row) === "canceled").length;
+  const canceled = [...sources, ...items, ...plans, ...mutations, ...applyTasks].filter((row) => rowValue(row) === "canceled").length;
   const failedTasks = applyTasks.filter((row) => ["failed", "replan_required"].includes(rowValue(row))).length;
-  const nonterminalTasks = applyTasks.filter((row) => !["applied", "failed", "replan_required", "canceled"].includes(rowValue(row))).length;
-  const failed = [...sources, ...items, ...plans, ...mutations, ...enrichments].filter((row) => ["failed", "timed_out", "stalled"].includes(rowValue(row)) || row.error !== undefined).length + failedTasks + Number(planningFailed);
-  const nonterminal = sources.filter((row) => !sourceTerminal(row)).length + items.filter((row) => !itemTerminal(row)).length + plans.filter((row) => !planTerminal(row)).length + mutations.filter((row) => !mutationTerminal(row)).length + enrichments.filter((row) => !enrichmentTerminal(row)).length + nonterminalTasks;
+  const nonterminalTasks = applyTasks.filter((row) => !applyTaskTerminal(row)).length;
+  const rawFailed = [...sources, ...items, ...plans, ...mutations].filter((row) => ["failed", "timed_out", "stalled"].includes(rowValue(row)) || row.error !== undefined).length + failedTasks + Number(planningFailed);
+  const rawNonterminal = sources.filter((row) => !sourceTerminal(row)).length + items.filter((row) => !itemTerminal(row)).length + (applyTasks.length > 0 ? 0 : plans.filter((row) => !planTerminal(row, applyTasks)).length) + mutations.filter((row) => !mutationTerminal(row)).length + nonterminalTasks;
+  const isStalled = (batchData?.stalledAt !== undefined || batchData?.failureCode === "stale_batch") && (batchData?.recovery as TerminalRecord | undefined)?.state !== "queued";
+  const settleStalled = isStalled && rawNonterminal > 0;
+  const failed = rawFailed + (settleStalled ? rawNonterminal : 0);
+  const nonterminal = settleStalled ? 0 : rawNonterminal;
   const audit: ReconcileAudit = { nonterminalItems: items.filter((row) => !itemTerminal(row)).length, claimCatalogueMismatches: items.filter((row) => row.claimStatus !== undefined && row.catalogued !== undefined && row.claimStatus !== row.catalogued).length, missingPublicObjects: items.filter((row) => row.publicObjectExists === false).length, summaryCountMismatches: items.filter((row) => row.summaryCount !== undefined && row.expectedSummaryCount !== row.summaryCount).length, orphanCandidates: items.flatMap((row) => row.orphanCandidate === true && typeof row.itemId === "string" ? [row.itemId] : []) };
-  const terminalSummary = { appliedFamilies: families.size, canceled, duplicates: duplicateCount, failures: failed, nonterminal, review: reviewItems, warnings, failureDetails: failures };
+  const terminalSummary = { appliedFamilies: families.size, canceled, duplicates: duplicateCount, failures: failed, nonterminal, review: reviewItems, warnings, failureDetails: failures, ...(reviewDetails.length ? { reviewDetails } : {}) };
   const outcome = deriveBatchOutcome(terminalSummary);
   const counters: ImportBatchCounters = { sources: sources.length, discoveredItems: items.length, fonts: items.filter((row) => row.role === "font" || row.action === "apply").length, families: families.size, duplicates: duplicateCount, review: reviewItems, warnings: warnings.length, failures: failed };
+  if (batchData?.outcome === "canceled") return { outcome: "canceled", counters, terminalSummary, cataloguedFamilies: families.size, reviewItems, warnings, failures, audit };
   let cleanup: readonly CleanupResult[] | undefined;
-  const allLifecycleRowsTerminal = items.length > 0 && sources.every(sourceTerminal) && items.every(itemTerminal) && plans.length > 0 && plans.every(planTerminal) && mutations.every(mutationTerminal) && enrichments.every(enrichmentTerminal);
+  const allLifecycleRowsTerminal = items.length > 0 && sources.every(sourceTerminal) && items.every(itemTerminal) && plans.length > 0 && plans.every((plan) => planTerminal(plan, applyTasks)) && mutations.every(mutationTerminal) && applyTasks.every(applyTaskTerminal);
   if (allLifecycleRowsTerminal && deps.deleteContainers) {
     const paths = [...new Set([...sources, ...items].flatMap((row) => [row.storagePath, row.stagingPath]).filter((path) => verifiedPath(path, ownerId, batchId)))];
     cleanup = await deps.deleteContainers(ref, paths);
   }
+  const now = new Date();
   const invalidationToken = families.size > 0 ? `import-batch:${ownerId}:${batchId}:applied:${families.size}` : undefined;
   const priorPhases = (batchData?.phases as TerminalRecord | undefined) ?? {};
-  const phases = { ...priorPhases, enrichment: { state: enrichmentPhase(enrichments), updatedAt: new Date() } };
+  const appPhase = applicationPhase(applyTasks, now);
+  const nextPlanningState = planningFailed ? "failed" : plans.length > 0 ? (nonterminalTasks > 0 ? "applying" : failedTasks > 0 || reviewItems > 0 ? "partial" : "applied") : String(planningFailure?.state ?? "building");
+  const phases = { ...priorPhases, planning: { ...planningFailure, state: nextPlanningState, updatedAt: now }, application: appPhase, enrichment: { state: enrichmentPhase(enrichments), updatedAt: now } };
   if (families.size > 0) await rebuildOnce(`${ownerId}/${batchId}:applied:${families.size}`, () => deps.rebuildSummary(ownerId, batchId, families.size));
+  const stallPatch = settleStalled
+    ? { failureCode: typeof batchData?.failureCode === "string" ? batchData.failureCode : "stale_batch", stalledAt: batchData?.stalledAt ?? now }
+    : { failureCode: FieldValue.delete(), stalledAt: FieldValue.delete() };
   await deps.writeBatch(ref, { counters, outcome, status: outcome, phases, terminalSummary, terminalIssues: { warnings, failures }, audit,
-    failureCode: FieldValue.delete(), stalledAt: FieldValue.delete(), updatedAt: new Date(), reconciliation: { state: "complete", completedAt: new Date() },
+    ...stallPatch, updatedAt: now, reconciliation: { state: "complete", completedAt: now },
     ...(invalidationToken ? { catalogSummaryInvalidationToken: invalidationToken } : {}), ...(cleanup ? { cleanup } : {}) });
   return { outcome, counters, terminalSummary, cataloguedFamilies: families.size, reviewItems, warnings, failures, audit, ...(cleanup ? { cleanup } : {}) };
 }
 
 export function firestoreReconcileDependencies(db: Firestore): ReconcileBatchDependencies {
-  const listCollection = async (ref: BatchRef, name: string) => (await readQueryPages((ref as DocumentReference).collection(name), name)).map((doc) => doc.data());
+  const listCollection = async (ref: BatchRef, name: string) => (await readQueryPages((ref as DocumentReference).collection(name), name)).map((doc) => ({ id: doc.id, ...doc.data() }));
   const bucket = getStorage().bucket();
   return {
     listSources: (ref) => listCollection(ref, "sources"), listItems: (ref) => listCollection(ref, "items"), listPlans: (ref) => listCollection(ref, "plans"),
@@ -95,12 +109,12 @@ export function firestoreReconcileDependencies(db: Firestore): ReconcileBatchDep
     listEnrichments: async (ref) => {
       const { ownerId, batchId } = ownerBatch(ref);
       const rows = await readQueryPages(db.collection(ENRICHMENT_JOBS_COLLECTION).where("batchId", "==", batchId), ENRICHMENT_JOBS_COLLECTION);
-      return rows.map((doc) => doc.data()).filter((row) => row.ownerId === ownerId);
+      return rows.map((doc) => ({ id: doc.id, ...doc.data() })).filter((row) => (row as TerminalRecord).ownerId === ownerId);
     },
     listApplyTasks: async (ref) => {
       const planSnap = await (ref as DocumentReference).collection("plans").get();
       const pages = await Promise.all(planSnap.docs.map((planDoc) => readQueryPages(planDoc.ref.collection("applyTasks"), "applyTasks")));
-      return pages.flat().map((doc) => doc.data());
+      return pages.flat().map((doc) => ({ id: doc.id, ...doc.data() }));
     },
     writeBatch: async (ref, update) => { await (ref as DocumentReference).set(update, { merge: true }); },
     rebuildSummary: (ownerId, batchId, appliedCount = 0) => rebuildCatalogSummary(db, ownerId, `import-batch:${ownerId}:${batchId}:applied:${appliedCount}`),

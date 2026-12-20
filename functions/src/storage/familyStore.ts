@@ -28,6 +28,7 @@ export interface UpsertFaceInput {
   ownerId?: string;
   familyAxes?: CanonicalAxis[];
   face: FontFace;
+  skipSummaryRebuild?: boolean;
 }
 
 /** Create or update the family doc, merging in one face. Returns the resulting doc. */
@@ -61,6 +62,6 @@ export async function upsertFace(
     tx.set(ref, merged, { merge: true });
     return { ...existing, ...merged } as FontFamilyDoc;
   });
-  if (input.ownerId) await rebuildCatalogSummary(db, input.ownerId);
+  if (input.ownerId && !input.skipSummaryRebuild) await rebuildCatalogSummary(db, input.ownerId);
   return family;
 }
