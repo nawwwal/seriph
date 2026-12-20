@@ -25,6 +25,7 @@ export interface ArchiveReservation { kind: "reserved" | "exists" | "exceeded"; 
 export interface ArchivePersistence {
   createArchive: (source: RegisteredArchiveSource, archiveItemId: string) => Promise<void>;
   reserve: (input: { ownerId: string; batchId: string; reservationId: string; bytes: number; maxBytes: number }) => Promise<ArchiveReservation>;
+  reconcile?: (input: { ownerId: string; batchId: string; reservationId: string; bytes: number; maxBytes: number }) => Promise<ArchiveReservation>;
   persistChild: (child: ArchiveChild) => Promise<void>;
   completeArchive: (input: { ownerId: string; batchId: string; itemId: string; expectedChildren: number; reviews: ArchiveDecision[] }) => Promise<void>;
   transitionSource: (source: RegisteredArchiveSource, from: "uploaded" | "discovering", to: "discovering" | "discovered" | "failed") => Promise<void>;

@@ -6,7 +6,7 @@ import { enqueueImportTask, type ImportTaskPayload } from "../tasks/enqueue";
 import { claimTaskLease } from "../tasks/lease";
 import { importBatchRef, importSourceRef } from "../store/paths";
 import { createItemOnce, completeArchiveIfReady, importItemRef, markArchiveInventoryDurableOnce } from "../store/itemStore";
-import { reserveArchiveBytesOnce } from "../store/batchStore";
+import { reconcileArchiveBytesOnce, reserveArchiveBytesOnce } from "../store/batchStore";
 import { transitionSource, type SourceInput } from "../store/sourceStore";
 import { requestPlanFinalization } from "../planning/finalizePlan";
 import { getImportConfig } from "../config/importConfig";
@@ -54,6 +54,7 @@ function productionPersistence(db: Firestore, storage: Storage): ArchivePersiste
   return {
     createArchive: async (source, itemId) => { await createItemOnce(db, pendingArchive(source, itemId)); },
     reserve: async (input) => { const result = await reserveArchiveBytesOnce(db, input); if (result.kind === "batch_missing") throw new Error("import batch missing while reserving archive bytes"); return result; },
+    reconcile: async (input) => { const result = await reconcileArchiveBytesOnce(db, input); if (result.kind === "batch_missing") throw new Error("import batch missing while reconciling archive bytes"); return result; },
     persistChild: async (child) => { const result = await createItemOnce(db, { ...child.inventory, stagingPath: child.staging.path }); if (result.kind === "batch_missing") throw new Error("import batch missing while persisting archive child"); await storage.bucket().file(child.staging.path).save(child.staging.bytes, { resumable: false, metadata: { contentType: child.inventory.mimeType } }); await enqueueImportTask(child.task); },
     completeArchive: async ({ ownerId, batchId, itemId, expectedChildren, reviews }) => { await markArchiveInventoryDurableOnce(db, { ownerId, batchId, itemId, expectedChildren, reviewCount: reviews.length, reviewEntries: reviews.map((entry) => ({ path: entry.entryPath, reasonCode: entry.reasonCode, parentItemId: entry.parentItemId ?? itemId, lineage: entry.lineage ?? [{ archiveItemId: itemId, entryPath: entry.entryPath }] })) }); await completeArchiveIfReady(db, { ownerId, batchId, itemId }); },
     transitionSource: async (source, from, to) => { await transitionSource(db, sourceInput(source), from, to); },

@@ -58,13 +58,24 @@ export const drain = async (entry: ArchiveStreamEntry, maxBytes: number): Promis
 export const defaultParser: ArchiveParser = (source) => {
   const parser = unzipper.Parse({ forceStream: true });
   (source as NodeJS.ReadableStream & { pipe: (destination: NodeJS.WritableStream) => unknown }).pipe(parser);
+  let abortedEntry = false;
   return (async function* () {
-    for await (const raw of parser as AsyncIterable<Record<string, any>>) {
-      const values = raw.vars ?? raw;
-      yield { path: raw.path, type: raw.type ?? values.type, flags: Number(values.flags ?? raw.flags ?? 0), compressionMethod: Number(values.compressionMethod ?? raw.compressionMethod ?? 0),
-        compressedSize: Number(values.compressedSize ?? raw.compressedSize ?? 0), uncompressedSize: Number(values.uncompressedSize ?? raw.uncompressedSize ?? 0),
-        versionMadeBy: values.versionMadeBy ?? raw.versionMadeBy, externalFileAttributes: values.externalFileAttributes ?? raw.externalFileAttributes,
-        stream: () => raw as unknown as AsyncIterable<Uint8Array> };
+    try {
+      for await (const raw of parser as AsyncIterable<Record<string, any>>) {
+        const values = raw.vars ?? raw;
+        const origDestroy = typeof raw.destroy === "function" ? raw.destroy.bind(raw) : undefined;
+        if (origDestroy) raw.destroy = (...args: unknown[]) => { abortedEntry = true; return origDestroy(...args); };
+        yield { path: raw.path, type: raw.type ?? values.type, flags: Number(values.flags ?? raw.flags ?? 0), compressionMethod: Number(values.compressionMethod ?? raw.compressionMethod ?? 0),
+          compressedSize: Number(values.compressedSize ?? raw.compressedSize ?? 0), uncompressedSize: Number(values.uncompressedSize ?? raw.uncompressedSize ?? 0),
+          versionMadeBy: values.versionMadeBy ?? raw.versionMadeBy, externalFileAttributes: values.externalFileAttributes ?? raw.externalFileAttributes,
+          stream: () => raw as unknown as AsyncIterable<Uint8Array> };
+      }
+    } catch (error) {
+      if (abortedEntry && (error as NodeJS.ErrnoException)?.code === "ERR_STREAM_PREMATURE_CLOSE") {
+        (source as NodeJS.ReadableStream & { resume?: () => void }).resume?.();
+        return;
+      }
+      throw error;
     }
   })();
 };
