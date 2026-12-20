@@ -42,6 +42,8 @@ export async function serveFontHandler(req: Request, res: Response, deps: ServeH
   if (!isDownload) {
     res.set('Access-Control-Allow-Origin', '*');
     res.set('Access-Control-Allow-Headers', 'Authorization');
+    res.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.set('Access-Control-Max-Age', '86400');
   }
   if (req.method === 'OPTIONS') {
     res.status(204).send('');

@@ -49,8 +49,9 @@ front-end surface. The existing editorial feel is the fixed point.
   skeletons only when the user outruns loading. Scroll snapshots persist in
   `sessionStorage` (v2 anchor-family + pixel fallback) on the inner shelf
   scroller.
-- Preview `@font-face` rules register once in a session-level sheet and remain
-  mounted across card unmounts so returning from detail pages stays warm.
+- In-app font previews load `/s/**` via authenticated `fetch` (`Authorization: Bearer`)
+  into the `FontFace` API with a session-level buffer/face cache that stays warm
+  across card unmounts and clears on sign-out.
 
 ## Auth gate model (catalogue is private)
 
@@ -59,7 +60,7 @@ The catalogue and everything behind it require Firebase email/password sign-in.
 - `app/page.tsx`: renders `LoadingSplash` while `authLoading`; returns `<LandingPage />` when signed out without reading Firestore.
 - `/login`: handles sign-in, account creation, and password reset; redirects signed-in users home.
 - `/search` and `/family/[familyId]`: render a sign-in gate when signed out and skip fetches.
-- Serving routes (`/s`, `/d`, `/css2`) are gated: owner requests authenticate with `Authorization: Bearer` ID tokens (loaded client-side via `lib/fonts/authenticatedFontLoader.ts` into `FontFace`), opt-in public CSS/WOFF2 embeds require a revocable `?token=` share token, and `/d/**` downloads plus `/api/v1/**` require Firebase owner auth.
+- Serving routes (`/s/**`, `/css2`) are private by default and require either a verified owner Firebase ID token (`Authorization: Bearer`) or an explicit, revocable, per-family opt-in share token (`?token=`); original downloads (`/d/**`) and `/api/v1/**` require Firebase owner authentication.
 
 ## Header search, NavBar & `/search`
 
