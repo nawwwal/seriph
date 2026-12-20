@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Font, FontFamily } from '@/models/font.models';
+import { useAuth } from '@/lib/contexts/AuthContext';
+import { loadAuthenticatedFontFace } from '@/lib/fonts/authenticatedFontLoader';
 import { useRegisterFamilyFonts } from '@/lib/hooks/useRegisterFamilyFonts';
 import { useVariableFontFace } from '@/lib/hooks/useVariableFontFace';
 import { buildPlaygroundFaceRegistration, uniqueFacesById } from './typePlaygroundModel';
@@ -19,6 +21,7 @@ export interface PlaygroundSelectionSync {
 }
 
 export function useTypePlayground(family: FontFamily, sync?: PlaygroundSelectionSync) {
+  const { user } = useAuth();
   useRegisterFamilyFonts(family);
   const fonts = useMemo(() => uniqueFacesById(family.fonts ?? []), [family.fonts]);
   const [storedState, setStoredState] = useState(() => createPlaygroundState(fonts, family.name));
@@ -32,6 +35,15 @@ export function useTypePlayground(family: FontFamily, sync?: PlaygroundSelection
     () => (selectedFace && axes.length === 0 ? buildPlaygroundFaceRegistration(family.name, selectedFace) : null),
     [axes.length, family.name, selectedFace],
   );
+
+  useEffect(() => {
+    if (!user || !fixedRegistration) return;
+    void loadAuthenticatedFontFace({
+      uid: user.uid,
+      getIdToken: (forceRefresh) => user.getIdToken(forceRefresh),
+      descriptor: fixedRegistration.descriptor,
+    });
+  }, [fixedRegistration, user]);
 
   const patchFace = useCallback((patch: Partial<FacePlaygroundState>) => {
     if (!selectedFace || !faceState) return;

@@ -1,5 +1,5 @@
 import type { Font } from '@/models/font.models';
-import { escapeCssString, fontFormatFromUrl } from '@/lib/utils/cssFont';
+import type { AuthenticatedFontFaceDescriptor } from '@/lib/fonts/authenticatedFontLoader';
 import { isItalicFace } from './typePlaygroundState';
 
 export interface PlaygroundFaceOption {
@@ -10,8 +10,7 @@ export interface PlaygroundFaceOption {
 
 export interface PlaygroundFaceRegistration {
   cssFamily: string;
-  rule: string;
-  styleId: string;
+  descriptor: AuthenticatedFontFaceDescriptor;
 }
 
 function posture(font: Font): string | null {
@@ -64,7 +63,14 @@ export function buildPlaygroundFaceRegistration(
   if (!src) return null;
   const safeName = `${familyName}_${font.id}`.replace(/[^a-z0-9_-]+/gi, '_');
   const cssFamily = `SeriphPlayground_${safeName}`;
-  const format = fontFormatFromUrl(src, font.format);
-  const rule = `@font-face { font-family: '${escapeCssString(cssFamily)}'; src: url('${escapeCssString(src)}') format('${escapeCssString(format)}'); font-weight: ${font.weight || 400}; font-style: ${isItalicFace(font) ? 'italic' : 'normal'}; font-display: swap; }`;
-  return { cssFamily, rule, styleId: `seriph-playground-face-${safeName}` };
+  return {
+    cssFamily,
+    descriptor: {
+      familyName: cssFamily,
+      url: src,
+      weight: String(font.weight || 400),
+      style: isItalicFace(font) ? 'italic' : 'normal',
+      display: 'swap',
+    },
+  };
 }

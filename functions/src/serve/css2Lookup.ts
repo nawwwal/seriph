@@ -20,6 +20,7 @@ const MAX_ALIAS_HOPS = 6;
 export interface Css2LookupOptions {
   ownerId?: string;
   allowedFamilyId?: string;
+  shareToken?: string;
 }
 
 interface PendingAlias {
@@ -40,11 +41,18 @@ function pickPreferredFamily(docs: FontFamilyDoc[]): FontFamilyDoc {
   return docs.find(isVisibleCanonical) ?? docs[0]!;
 }
 
-function isAllowedResolvedFamily(doc: FontFamilyDoc, ownerId: string, allowedFamilyId?: string): boolean {
+function isAllowedResolvedFamily(
+  doc: FontFamilyDoc,
+  ownerId: string,
+  allowedFamilyId?: string,
+  shareToken?: string,
+): boolean {
   if (doc.ownerId !== ownerId || doc.status === 'merged' || doc.hidden === true) return false;
   if (!allowedFamilyId) return true;
   if (doc.id !== allowedFamilyId) return false;
-  return !doc.share || doc.share.enabled === true;
+  if (!doc.share) return true;
+  if (doc.share.enabled !== true) return false;
+  return !doc.share.token || doc.share.token === shareToken;
 }
 
 async function fetchFamiliesBatch(
@@ -124,7 +132,7 @@ export async function loadCssFamiliesBySlug(
     if (!family || family.ownerId !== ownerId) continue;
     const targetSlug = family.mergedInto ?? family.aliasOf;
     if (targetSlug) pending.push({ sourceSlug: slug, targetSlug, visited: new Set<string>() });
-    else if (isAllowedResolvedFamily(family, ownerId, options.allowedFamilyId)) bySlug.set(slug, family);
+    else if (isAllowedResolvedFamily(family, ownerId, options.allowedFamilyId, options.shareToken)) bySlug.set(slug, family);
   }
 
   for (let depth = 0; depth < MAX_ALIAS_HOPS && pending.length > 0; depth += 1) {
@@ -146,7 +154,7 @@ export async function loadCssFamiliesBySlug(
         if (!alias.visited.has(hop)) nextPending.push({ sourceSlug: alias.sourceSlug, targetSlug: hop, visited: alias.visited });
         continue;
       }
-      if (isAllowedResolvedFamily(next, ownerId, options.allowedFamilyId)) bySlug.set(alias.sourceSlug, next);
+      if (isAllowedResolvedFamily(next, ownerId, options.allowedFamilyId, options.shareToken)) bySlug.set(alias.sourceSlug, next);
     }
     pending = nextPending;
   }

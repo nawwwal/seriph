@@ -6,6 +6,7 @@ import { asRecord } from '@/lib/db/catalogValues';
 import { getUidFromRequest } from '@/lib/server/auth';
 import { fail, unauthorized } from '@/lib/server/apiResponse';
 import { findOwnedTopLevelFamily } from '@/lib/server/catalogFamilyShared';
+import { isOtherTenantScopedStoragePath } from '@/lib/server/familyDeleteStorage';
 
 export const runtime = 'nodejs';
 
@@ -30,6 +31,13 @@ function catalogBucketName(): string {
     process.env.FIREBASE_CATALOG_BUCKET ||
     'seriph-fonts'
   );
+}
+
+function isAllowedDownloadPath(storagePath: string): boolean {
+  if (!/^(d|s)\//.test(storagePath) || storagePath.includes('\\')) return false;
+  const parts = storagePath.split('/');
+  if (parts.length < 4 || parts.length > 5) return false;
+  return parts.every((part) => Boolean(part) && part !== '.' && part !== '..');
 }
 
 function storagePathFromAsset(asset: unknown): string | null {
@@ -78,8 +86,11 @@ export async function GET(request: NextRequest, context: RouteContext) {
     if (!face) return fail('not_found', 'Font face not found', 404);
 
     const storagePath = storagePathFromAsset(face.original) ?? storagePathFromAsset(face.woff2);
-    if (!storagePath || storagePath.includes('..')) {
+    if (!storagePath || !isAllowedDownloadPath(storagePath)) {
       return fail('not_found', 'Font asset not found', 404);
+    }
+    if (isOtherTenantScopedStoragePath(storagePath, uid)) {
+      return fail('forbidden', 'Forbidden', 403);
     }
 
     const file = getAdminStorage().bucket(catalogBucketName()).file(storagePath);

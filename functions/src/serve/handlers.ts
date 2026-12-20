@@ -76,7 +76,11 @@ export async function css2Handler(req: Request, res: Response, deps: ServeHandle
     return;
   }
 
-  const bySlug = await loadCssFamiliesBySlug(db, slugs, { ownerId: share.ownerId, allowedFamilyId: share.familyId });
+  const bySlug = await loadCssFamiliesBySlug(db, slugs, {
+    ownerId: share.ownerId,
+    allowedFamilyId: share.familyId,
+    shareToken: share.token,
+  });
   if (bySlug.size === 0) {
     res.status(404).set('Content-Type', 'text/plain').set('Cache-Control', 'no-store').send('/* not found */');
     return;

@@ -23,24 +23,70 @@ function faceStoragePaths(faces: readonly FontFace[] | undefined, kind: AssetKin
   return paths;
 }
 
+const MAX_ALIAS_HOPS = 6;
+
+function toOwnedFamily(
+  id: string,
+  ownerId: string,
+  data: FirebaseFirestore.DocumentData | undefined,
+): FontFamilyDoc | null {
+  return data && data.ownerId === ownerId ? ({ ...data, id } as FontFamilyDoc) : null;
+}
+
+function isVisibleCanonical(doc: FontFamilyDoc): boolean {
+  return doc.hidden !== true && doc.status !== 'merged' && !doc.mergedInto && !doc.aliasOf;
+}
+
+async function loadOwnedFamilyNode(
+  db: Firestore,
+  ownerId: string,
+  key: string,
+): Promise<FontFamilyDoc | null> {
+  const collection = db.collection(FAMILIES_COLLECTION);
+  if (key && !key.includes('/')) {
+    const direct = await collection.doc(catalogFamilyDocId(ownerId, key)).get();
+    if (direct.exists) {
+      const owned = toOwnedFamily(direct.id, ownerId, direct.data());
+      if (owned) return owned;
+    }
+    if (key.includes('__')) {
+      const byId = await collection.doc(key).get();
+      if (byId.exists) {
+        const owned = toOwnedFamily(byId.id, ownerId, byId.data());
+        if (owned) return owned;
+      }
+    }
+  }
+  const snap = await collection
+    .where('ownerId', '==', ownerId)
+    .where('slug', '==', key)
+    .limit(5)
+    .get();
+  const ownedDocs = snap.docs
+    .map((doc) => toOwnedFamily(doc.id, ownerId, doc.data()))
+    .filter((doc): doc is FontFamilyDoc => doc !== null);
+  return ownedDocs.find(isVisibleCanonical) ?? ownedDocs[0] ?? null;
+}
+
 async function loadOwnedFamilyBySlug(
   db: Firestore,
   ownerId: string,
   slug: string,
 ): Promise<FontFamilyDoc | null> {
-  const direct = await db.collection(FAMILIES_COLLECTION).doc(catalogFamilyDocId(ownerId, slug)).get();
-  if (direct.exists) {
-    const data = direct.data() as FontFamilyDoc | undefined;
-    if (data && data.ownerId === ownerId) return { ...data, id: direct.id };
+  const visited = new Set<string>();
+  let currentKey = slug;
+  for (let depth = 0; depth <= MAX_ALIAS_HOPS; depth += 1) {
+    if (!currentKey || visited.has(currentKey)) return null;
+    visited.add(currentKey);
+    const family = await loadOwnedFamilyNode(db, ownerId, currentKey);
+    if (!family || family.ownerId !== ownerId) return null;
+    const target = family.mergedInto ?? family.aliasOf;
+    if (!target) {
+      return family.status === 'merged' ? null : family;
+    }
+    currentKey = target;
   }
-  const snap = await db
-    .collection(FAMILIES_COLLECTION)
-    .where('ownerId', '==', ownerId)
-    .where('slug', '==', slug)
-    .limit(5)
-    .get();
-  const match = snap.docs.find((doc) => doc.data()?.ownerId === ownerId);
-  return match ? ({ ...match.data(), id: match.id } as FontFamilyDoc) : null;
+  return null;
 }
 
 export async function authorizeOwnerAssetAccess(

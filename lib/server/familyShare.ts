@@ -58,7 +58,11 @@ export async function updateOwnedFamilyShare({
         { merge: true },
       );
     }
-    batch.set(snap.ref, { share: { enabled: false, updatedAt: now }, updatedAt: now }, { merge: true });
+    batch.set(
+      snap.ref,
+      { share: { enabled: false, token: FieldValue.delete(), updatedAt: now }, updatedAt: now },
+      { merge: true },
+    );
     await batch.commit();
     return { enabled: false, updatedAt };
   }

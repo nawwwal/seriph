@@ -59,7 +59,7 @@ The catalogue and everything behind it require Firebase email/password sign-in.
 - `app/page.tsx`: renders `LoadingSplash` while `authLoading`; returns `<LandingPage />` when signed out without reading Firestore.
 - `/login`: handles sign-in, account creation, and password reset; redirects signed-in users home.
 - `/search` and `/family/[familyId]`: render a sign-in gate when signed out and skip fetches.
-- Public CDN routes (`/s`, `/d`, `/css2`) stay public intentionally; `/api/v1/**` stays Firebase-authenticated.
+- Serving routes (`/s`, `/d`, `/css2`) are gated: owner requests authenticate with `Authorization: Bearer` ID tokens (loaded client-side via `lib/fonts/authenticatedFontLoader.ts` into `FontFace`), opt-in public CSS/WOFF2 embeds require a revocable `?token=` share token, and `/d/**` downloads plus `/api/v1/**` require Firebase owner auth.
 
 ## Header search, NavBar & `/search`
 
