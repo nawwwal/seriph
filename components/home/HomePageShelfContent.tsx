@@ -16,7 +16,10 @@ interface HomePageShelfContentProps {
   shelf: ShelfController;
   families: ShelfFamily[];
   flatGrid?: boolean;
-  canPaginate?: boolean;
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  error?: string | null;
+  onLoadMore?: () => void;
   mutations: ShelfMutations;
   mergeSuggestions: FamilyMergeSuggestion[];
   onDismissSuggestion?: (suggestionId: string) => void;
@@ -31,7 +34,10 @@ export default function HomePageShelfContent({
   shelf,
   families,
   flatGrid = false,
-  canPaginate = true,
+  hasMore = shelf.hasMore,
+  isLoadingMore = shelf.isLoadingMore,
+  error = shelf.error,
+  onLoadMore = shelf.loadMore,
   mutations,
   mergeSuggestions,
   onDismissSuggestion,
@@ -55,13 +61,13 @@ export default function HomePageShelfContent({
         families={families}
         shelfMode="covers"
         flatGrid={flatGrid}
-        hasMore={canPaginate && shelf.hasMore}
-        isLoadingMore={shelf.isLoadingMore}
+        hasMore={hasMore}
+        isLoadingMore={isLoadingMore}
         isRefreshing={shelf.isRefreshing}
-        error={shelf.error}
+        error={error}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={onResetFilters}
-        onLoadMore={shelf.loadMore}
+        onLoadMore={onLoadMore}
         selectionState={mutations.selectionState}
         onEnterSelection={mutations.enterSelection}
         onToggleSelected={mutations.toggleSelection}

@@ -32,18 +32,29 @@ interface ShelfStateProps {
   onDeleteFamilies?: (familyIds: string[]) => void;
 }
 
+function ShelfLoadMoreSentinel({
+  isLoadingMore,
+  onLoadMore,
+}: {
+  isLoadingMore: boolean;
+  onLoadMore?: () => void;
+}) {
+  const { ref, inView } = useInViewport<HTMLDivElement>(PREFETCH_ROOT_MARGIN);
+
+  useEffect(() => {
+    if (inView && !isLoadingMore) onLoadMore?.();
+  }, [inView, isLoadingMore, onLoadMore]);
+
+  return <div ref={ref} className="h-px w-full" aria-hidden="true" />;
+}
+
 export default function ShelfState({
   families, shelfMode, flatGrid = false, coverSeed = 0, hasMore = false, isLoadingMore = false, isRefreshing = false,
   error = null, hasActiveFilters = false, onResetFilters, onLoadMore, selectionState = { mode: 'idle' },
   onEnterSelection, onToggleSelected, onCancelSelection, onDeleteFamilies,
 }: ShelfStateProps) {
-  const { ref: sentinelRef, inView } = useInViewport<HTMLDivElement>(PREFETCH_ROOT_MARGIN);
   const [contextMenu, setContextMenu] = useState<{ familyId: string; x: number; y: number } | null>(null);
   const openContextMenu = useCallback((event: { familyId: string; x: number; y: number }) => setContextMenu(event), []);
-
-  useEffect(() => {
-    if (inView && hasMore && !isLoadingMore && !error) onLoadMore?.();
-  }, [error, hasMore, inView, isLoadingMore, onLoadMore]);
 
   if (families.length === 0 && hasActiveFilters) {
     return (
@@ -82,7 +93,9 @@ export default function ShelfState({
           <Button type="button" size="sm" onClick={onLoadMore}>Retry</Button>
         </div>
       )}
-      {hasMore && !error && <div ref={sentinelRef} className="h-px w-full" aria-hidden="true" />}
+      {hasMore && !error && (
+        <ShelfLoadMoreSentinel isLoadingMore={isLoadingMore} onLoadMore={onLoadMore} />
+      )}
       {contextMenu && (
         <FamilyContextMenu
           familyId={contextMenu.familyId}

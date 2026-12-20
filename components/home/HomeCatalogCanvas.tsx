@@ -48,9 +48,12 @@ export default function HomeCatalogCanvas({
       ) : (
         <HomePageShelfContent
           shelf={view.shelf}
-          families={view.visibleFamilies}
+          families={view.pagedFamilies}
           flatGrid={view.sort === 'recent' || view.sort === 'styles-desc'}
-          canPaginate={view.sort === 'name-asc' && !view.hasActiveFilters}
+          hasMore={view.needsFullPool ? view.hasMoreClient : (view.sort === 'name-asc' && !view.hasActiveFilters && view.shelf.hasMore)}
+          isLoadingMore={view.needsFullPool ? false : view.shelf.isLoadingMore}
+          error={view.needsFullPool ? null : view.shelf.error}
+          onLoadMore={view.needsFullPool ? view.loadMoreClient : view.shelf.loadMore}
           mutations={view.mutations}
           mergeSuggestions={view.mergeSuggestions}
           onDismissSuggestion={view.onDismissSuggestion}
