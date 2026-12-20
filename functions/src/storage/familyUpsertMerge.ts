@@ -30,6 +30,7 @@ export function newFamilyDoc(input: UpsertFaceInput, docId: string, now: FieldVa
     coverFace: coverFaceFor([input.face], input.face.id),
     hidden: false,
     ownerId: input.ownerId,
+    share: { enabled: false },
     status: "ready",
     version: 1,
     createdAt: now as unknown as string,

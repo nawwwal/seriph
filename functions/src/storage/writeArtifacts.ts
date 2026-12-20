@@ -3,7 +3,7 @@ import { logger } from "firebase-functions";
 import { toWoff2, FontFormat } from "./transcode";
 import { servedPath, originalPath, publicBucketName } from "../config/catalogConfig";
 
-const IMMUTABLE = "public, max-age=31536000, immutable";
+const PRIVATE_CACHE = "private, no-store";
 
 export interface WrittenArtifacts {
   origStoragePath: string;
@@ -12,8 +12,9 @@ export interface WrittenArtifacts {
 }
 
 /** Write the original (download) artifact and the web artifact (woff2, or the
- *  original under s/ when transcode is unavailable) to the public bucket. */
+ *  original under s/ when transcode is unavailable) to the private catalog bucket. */
 export async function writeArtifacts(params: {
+  ownerId: string;
   slug: string;
   version: string;
   fileBuffer: Buffer;
@@ -24,34 +25,34 @@ export async function writeArtifacts(params: {
   contentType?: string;
   logLabel: string;
 }): Promise<WrittenArtifacts> {
-  const { slug, version, fileBuffer, format, origExt, origFilename, woff2Filename, contentType, logLabel } = params;
+  const { ownerId, slug, version, fileBuffer, format, origExt, origFilename, woff2Filename, contentType, logLabel } = params;
   const bucket = getStorage().bucket(publicBucketName());
 
-  const origStoragePath = originalPath(slug, version, origFilename);
+  const origStoragePath = originalPath(ownerId, slug, version, origFilename);
   const [, woff2] = await Promise.all([
     bucket.file(origStoragePath).save(fileBuffer, {
       resumable: false,
       contentType: contentType || `font/${origExt}`,
-      metadata: { cacheControl: IMMUTABLE },
+      metadata: { cacheControl: PRIVATE_CACHE },
     }),
     toWoff2(fileBuffer, format),
   ]);
   let servedFilename = woff2Filename;
-  let servedStoragePath = servedPath(slug, version, woff2Filename);
+  let servedStoragePath = servedPath(ownerId, slug, version, woff2Filename);
   if (woff2) {
     await bucket.file(servedStoragePath).save(Buffer.from(woff2), {
       resumable: false,
       contentType: "font/woff2",
-      metadata: { cacheControl: IMMUTABLE },
+      metadata: { cacheControl: PRIVATE_CACHE },
     });
   } else {
     logger.warn(`[${logLabel}] woff2 transcode unavailable (${format}); serving original.`);
     servedFilename = origFilename;
-    servedStoragePath = servedPath(slug, version, origFilename);
+    servedStoragePath = servedPath(ownerId, slug, version, origFilename);
     await bucket.file(servedStoragePath).save(fileBuffer, {
       resumable: false,
       contentType: contentType || `font/${origExt}`,
-      metadata: { cacheControl: IMMUTABLE },
+      metadata: { cacheControl: PRIVATE_CACHE },
     });
   }
 

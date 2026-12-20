@@ -30,15 +30,16 @@ async function persist(artifact: WrittenPlannedAsset, deps: WritePlannedAssetsDe
   if (deps.write) return deps.write(artifact);
   const bucket = deps.publicBucket ?? getStorage().bucket(publicBucketName());
   await Promise.all([
-    bucket.file(artifact.originalPath).save(artifact.bytes, { resumable: false, contentType: `font/${extension(artifact.format)}`, metadata: { cacheControl: "public, max-age=31536000, immutable" } }),
-    bucket.file(artifact.servedPath).save(artifact.servedBytes, { resumable: false, contentType: artifact.servedName.endsWith(".woff2") ? "font/woff2" : `font/${extension(artifact.format)}`, metadata: { cacheControl: "public, max-age=31536000, immutable" } }),
+    bucket.file(artifact.originalPath).save(artifact.bytes, { resumable: false, contentType: `font/${extension(artifact.format)}`, metadata: { cacheControl: "private, no-store" } }),
+    bucket.file(artifact.servedPath).save(artifact.servedBytes, { resumable: false, contentType: artifact.servedName.endsWith(".woff2") ? "font/woff2" : `font/${extension(artifact.format)}`, metadata: { cacheControl: "private, no-store" } }),
   ]);
 }
 
 export async function writePlannedAssets(input: {
   ownerId: string; familyId: string; familySlug: string; assets: readonly PlanAsset[]; claims: readonly PlannedAssetClaim[];
 }, deps: WritePlannedAssetsDependencies = {}): Promise<WrittenPlannedAsset[]> {
-  safe(input.ownerId, "ownerId");
+  const ownerId = safe(input.ownerId, "ownerId");
+  const familySlug = safe(input.familySlug, "familySlug");
   if (await deps.isCanceled?.()) throw new Error("batch_canceled");
   const claims = new Map(input.claims.map((claim) => [claim.sha256, claim]));
   const uniqueAssets = input.assets.filter((asset, index, all) => all.findIndex((candidate) => candidate.sha256 === asset.sha256) === index);
@@ -58,11 +59,13 @@ export async function writePlannedAssets(input: {
       const originalName = claim.originalName ?? `${safe(canonicalAssetId, "assetId")}.${extension(asset.format)}`;
       const woff2 = await toWoff2(bytes, asset.format as FontFormat);
       const servedName = woff2 ? `${safe(canonicalAssetId, "assetId")}.woff2` : originalName;
+      const origPath = originalPath(ownerId, familySlug, asset.sha256, originalName);
+      const webPath = servedPath(ownerId, familySlug, asset.sha256, servedName);
       const artifact: WrittenPlannedAsset = { ...asset, assetId: canonicalAssetId, bytes, servedBytes: woff2 ? Buffer.from(woff2) : bytes, source: claim, originalName, servedName,
-        originalPath: originalPath(safe(input.familySlug, "familySlug"), asset.sha256, originalName),
-        servedPath: servedPath(safe(input.familySlug, "familySlug"), asset.sha256, servedName),
-        originalUrl: cdnUrl(originalPath(safe(input.familySlug, "familySlug"), asset.sha256, originalName)),
-        servedUrl: cdnUrl(servedPath(safe(input.familySlug, "familySlug"), asset.sha256, servedName)) };
+        originalPath: origPath,
+        servedPath: webPath,
+        originalUrl: cdnUrl(origPath),
+        servedUrl: cdnUrl(webPath) };
       await persist(artifact, deps);
       written[index] = artifact;
     }

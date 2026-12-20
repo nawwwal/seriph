@@ -1,8 +1,9 @@
 import { type Firestore } from 'firebase-admin/firestore';
+import { catalogFamilyDocId } from '../storage/catalogIdentity';
 import { FAMILIES_COLLECTION } from '../storage/familyStore';
 import type { FontFamilyDoc } from '../models/catalog.models';
 
-const CSS2_FAMILY_FIELDS = [
+export const CSS2_FAMILY_FIELDS = [
   'slug',
   'name',
   'faces',
@@ -10,9 +11,16 @@ const CSS2_FAMILY_FIELDS = [
   'hidden',
   'mergedInto',
   'aliasOf',
+  'ownerId',
+  'share',
 ] as const;
 const SLUG_BATCH_LIMIT = 30;
 const MAX_ALIAS_HOPS = 6;
+
+export interface Css2LookupOptions {
+  ownerId?: string;
+  allowedFamilyId?: string;
+}
 
 interface PendingAlias {
   sourceSlug: string;
@@ -32,8 +40,16 @@ function pickPreferredFamily(docs: FontFamilyDoc[]): FontFamilyDoc {
   return docs.find(isVisibleCanonical) ?? docs[0]!;
 }
 
+function isAllowedResolvedFamily(doc: FontFamilyDoc, ownerId: string, allowedFamilyId?: string): boolean {
+  if (doc.ownerId !== ownerId || doc.status === 'merged' || doc.hidden === true) return false;
+  if (!allowedFamilyId) return true;
+  if (doc.id !== allowedFamilyId) return false;
+  return !doc.share || doc.share.enabled === true;
+}
+
 async function fetchFamiliesBatch(
   db: Firestore,
+  ownerId: string,
   slugs: string[],
   cache: Map<string, FontFamilyDoc | null>,
 ): Promise<void> {
@@ -48,7 +64,11 @@ async function fetchFamiliesBatch(
 
   const snaps = await Promise.all(
     chunks.map((batchSlugs) =>
-      collection.where('slug', 'in', batchSlugs).select(...CSS2_FAMILY_FIELDS).get(),
+      collection
+        .where('ownerId', '==', ownerId)
+        .where('slug', 'in', batchSlugs)
+        .select(...CSS2_FAMILY_FIELDS)
+        .get(),
     ),
   );
 
@@ -56,7 +76,7 @@ async function fetchFamiliesBatch(
   for (const snap of snaps) {
     for (const snapDoc of snap.docs) {
       const family = toFamilyDoc(snapDoc.id, snapDoc.data());
-      if (!family) continue;
+      if (!family || family.ownerId !== ownerId) continue;
       const list = grouped.get(family.slug);
       if (list) list.push(family);
       else grouped.set(family.slug, [family]);
@@ -76,30 +96,35 @@ async function fetchFamiliesBatch(
   }
 
   if (missingSlugs.length === 0) return;
-  const refs = missingSlugs.map((slug) => collection.doc(slug));
+  const refs = missingSlugs.map((slug) => collection.doc(catalogFamilyDocId(ownerId, slug)));
   const directSnaps = await db.getAll(...refs, { fieldMask: [...CSS2_FAMILY_FIELDS] });
   for (let i = 0; i < missingSlugs.length; i += 1) {
     const snap = directSnaps[i];
     const family = snap?.exists ? toFamilyDoc(snap.id, snap.data()) : null;
-    cache.set(missingSlugs[i]!, family);
+    cache.set(missingSlugs[i]!, family && family.ownerId === ownerId ? family : null);
   }
 }
 
-export async function loadCssFamiliesBySlug(db: Firestore, slugs: string[]): Promise<Map<string, FontFamilyDoc>> {
+export async function loadCssFamiliesBySlug(
+  db: Firestore,
+  slugs: string[],
+  options: Css2LookupOptions = {},
+): Promise<Map<string, FontFamilyDoc>> {
   const bySlug = new Map<string, FontFamilyDoc>();
+  const ownerId = options.ownerId?.trim();
   const uniqueSlugs = [...new Set(slugs)];
-  if (uniqueSlugs.length === 0) return bySlug;
+  if (!ownerId || uniqueSlugs.length === 0) return bySlug;
 
   const cache = new Map<string, FontFamilyDoc | null>();
-  await fetchFamiliesBatch(db, uniqueSlugs, cache);
+  await fetchFamiliesBatch(db, ownerId, uniqueSlugs, cache);
 
   let pending: PendingAlias[] = [];
   for (const slug of uniqueSlugs) {
     const family = cache.get(slug);
-    if (!family) continue;
+    if (!family || family.ownerId !== ownerId) continue;
     const targetSlug = family.mergedInto ?? family.aliasOf;
     if (targetSlug) pending.push({ sourceSlug: slug, targetSlug, visited: new Set<string>() });
-    else if (family.status !== 'merged' && family.hidden !== true) bySlug.set(slug, family);
+    else if (isAllowedResolvedFamily(family, ownerId, options.allowedFamilyId)) bySlug.set(slug, family);
   }
 
   for (let depth = 0; depth < MAX_ALIAS_HOPS && pending.length > 0; depth += 1) {
@@ -109,23 +134,19 @@ export async function loadCssFamiliesBySlug(db: Firestore, slugs: string[]): Pro
     const toFetch = active
       .map((alias) => alias.targetSlug)
       .filter((slug) => !bySlug.has(slug) && !cache.has(slug));
-    if (toFetch.length > 0) {
-      await fetchFamiliesBatch(db, toFetch, cache);
-    }
+    if (toFetch.length > 0) await fetchFamiliesBatch(db, ownerId, toFetch, cache);
 
     const nextPending: PendingAlias[] = [];
     for (const alias of active) {
       alias.visited.add(alias.targetSlug);
       const next = bySlug.get(alias.targetSlug) ?? cache.get(alias.targetSlug) ?? null;
-      if (!next) continue;
+      if (!next || next.ownerId !== ownerId) continue;
       const hop = next.mergedInto ?? next.aliasOf;
       if (hop) {
-        if (!alias.visited.has(hop)) {
-          nextPending.push({ sourceSlug: alias.sourceSlug, targetSlug: hop, visited: alias.visited });
-        }
+        if (!alias.visited.has(hop)) nextPending.push({ sourceSlug: alias.sourceSlug, targetSlug: hop, visited: alias.visited });
         continue;
       }
-      if (next.status !== 'merged' && next.hidden !== true) bySlug.set(alias.sourceSlug, next);
+      if (isAllowedResolvedFamily(next, ownerId, options.allowedFamilyId)) bySlug.set(alias.sourceSlug, next);
     }
     pending = nextPending;
   }

@@ -73,6 +73,15 @@ function mapEnrichment(data: unknown): FamilyEnrichment {
   return Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined));
 }
 
+function mapShare(value: unknown): FontFamily['share'] {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const enabled = record.enabled === true;
+  const token = enabled ? populatedText(record, 'token') : undefined;
+  const updatedAt = normalizedDateTime(record.updatedAt);
+  return { enabled, ...(token ? { token } : {}), ...(updatedAt ? { updatedAt } : {}) };
+}
+
 export function mapCatalogDoc(data: CatalogRecord, id: string): FontFamily {
   const fonts = mapCatalogFaces(Array.isArray(data.faces) ? data.faces : []);
   const enrichmentRecord = asRecord(data.enrichment) ?? {};
@@ -83,11 +92,13 @@ export function mapCatalogDoc(data: CatalogRecord, id: string): FontFamily {
   const useCases = enrichment.useCases ?? [];
   const pairingFamilies = enrichment.pairingFamilies ?? [];
   const voice = enrichment.voice;
+  const share = mapShare(data.share);
   return {
     id: slug,
     name: text(data, 'name') ?? id,
     normalizedName: slug,
     ownerId: text(data, 'ownerId'),
+    ...(share ? { share } : {}),
     foundry: text(data, 'foundry'),
     description: enrichment.summary ?? '',
     tags: [...moods, ...useCases].slice(0, 10),

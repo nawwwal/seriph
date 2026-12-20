@@ -11,17 +11,17 @@ import {
 const require = createRequire(import.meta.url);
 const { loadCssFamiliesBySlug } = require("../../lib/serve/css2Lookup.js");
 
-test("empty slugs array returns empty Map without calling Firestore", async () => {
-  const { db, stats } = createMockFirestore([]);
-  const result = await loadCssFamiliesBySlug(db, []);
-  assert.equal(result.size, 0);
+test("empty slugs or missing ownerId fails closed without calling Firestore", async () => {
+  const { db, stats } = createMockFirestore([makeHeavyFamily("private-font")]);
+  assert.equal((await loadCssFamiliesBySlug(db, [], { ownerId: "u1" })).size, 0);
+  assert.equal((await loadCssFamiliesBySlug(db, ["private-font"])).size, 0);
   assert.equal(stats.roundTrips, 0);
 });
 
-test("20-family batch resolution uses 1 projected query and chunks >30 slugs", async () => {
+test("20-family batch resolution uses 1 projected owner-scoped query and chunks >30 slugs", async () => {
   const docs = Array.from({ length: 35 }, (_, i) => makeHeavyFamily(`font-${i}`));
   const { db, stats } = createMockFirestore(docs);
-  const res20 = await loadCssFamiliesBySlug(db, docs.slice(0, 20).map((d) => d.data.slug));
+  const res20 = await loadCssFamiliesBySlug(db, docs.slice(0, 20).map((d) => d.data.slug), { ownerId: "u1" });
   assert.equal(res20.size, 20);
   assert.equal(stats.queryCalls.length, 1);
   assert.equal(stats.getAllCalls.length, 0);
@@ -29,25 +29,25 @@ test("20-family batch resolution uses 1 projected query and chunks >30 slugs", a
   assert.equal("text_vec" in res20.get("font-0"), false);
 
   const { db: db35, stats: stats35 } = createMockFirestore(docs);
-  const res35 = await loadCssFamiliesBySlug(db35, docs.map((d) => d.data.slug));
+  const res35 = await loadCssFamiliesBySlug(db35, docs.map((d) => d.data.slug), { ownerId: "u1" });
   assert.equal(res35.size, 35);
   assert.equal(stats35.queryCalls.length, 2);
   assert.deepEqual(stats35.queryCalls.map((c) => c.value.length), [30, 5]);
 });
 
-test("legacy document fallback uses batched getAll with fieldMask and skips slash slugs", async () => {
+test("legacy unowned documents are never returned and owner-scoped fallback uses getAll with fieldMask", async () => {
   const docs = [
     makeHeavyFamily("indexed"),
-    { id: "legacy-a", data: { name: "Legacy A", status: "ready", faces: [], text_vec: [1, 2, 3] } },
-    { id: "legacy-b", data: { name: "Legacy B", status: "ready", faces: [], text_vec: [4, 5, 6] } },
+    { id: "u1__direct-a", data: { ownerId: "u1", name: "Direct A", status: "ready", faces: [], text_vec: [1, 2, 3] } },
+    { id: "legacy-unowned", data: { slug: "legacy-unowned", name: "Legacy Unowned", status: "ready", faces: [] } },
   ];
   const { db, stats } = createMockFirestore(docs);
-  const result = await loadCssFamiliesBySlug(db, ["indexed", "legacy-a", "legacy-b", "bad/slug", "missing"]);
-  assert.deepEqual([...result.keys()].sort(), ["indexed", "legacy-a", "legacy-b"]);
-  assert.equal(result.get("legacy-a").slug, "legacy-a");
-  assert.equal("text_vec" in result.get("legacy-a"), false);
+  const result = await loadCssFamiliesBySlug(db, ["indexed", "direct-a", "legacy-unowned", "bad/slug", "missing"], { ownerId: "u1" });
+  assert.deepEqual([...result.keys()].sort(), ["direct-a", "indexed"]);
+  assert.equal(result.has("legacy-unowned"), false);
+  assert.equal("text_vec" in result.get("direct-a"), false);
   assert.equal(stats.getAllCalls.length, 1);
-  assert.deepEqual(stats.getAllCalls[0].ids, ["legacy-a", "legacy-b", "missing"]);
+  assert.deepEqual(stats.getAllCalls[0].ids, ["u1__direct-a", "u1__legacy-unowned", "u1__missing"]);
   assert.deepEqual(stats.getAllCalls[0].fieldMask, EXPECTED_FIELDS);
 });
 
@@ -63,10 +63,29 @@ test("multi-hop alias chains resolve up to 6 hops in batched waves and omit >6 h
     makeHeavyFamily("too-deep", { aliasOf: "a0" }),
   ];
   const { db, stats } = createMockFirestore(docs);
-  const result = await loadCssFamiliesBySlug(db, ["a0", "too-deep"]);
+  const result = await loadCssFamiliesBySlug(db, ["a0", "too-deep"], { ownerId: "u1" });
   assert.equal(result.get("a0")?.slug, "a6");
   assert.equal(result.has("too-deep"), false);
   assert.equal(stats.queryCalls.length, 7);
+});
+
+test("two tenants with the same slug never collide or shadow each other, and allowedFamilyId restricts scope", async () => {
+  const docs = [
+    makeHeavyFamily("shared-slug", { ownerId: "u1", name: "Tenant One Sans" }),
+    makeHeavyFamily("shared-slug", { ownerId: "u2", name: "Tenant Two Serif" }),
+    makeHeavyFamily("other-u1", { ownerId: "u1", name: "Other Private" }),
+  ];
+  const { db } = createMockFirestore(docs);
+  const u1Res = await loadCssFamiliesBySlug(db, ["shared-slug"], { ownerId: "u1" });
+  const u2Res = await loadCssFamiliesBySlug(db, ["shared-slug"], { ownerId: "u2" });
+  assert.equal(u1Res.get("shared-slug")?.name, "Tenant One Sans");
+  assert.equal(u2Res.get("shared-slug")?.name, "Tenant Two Serif");
+
+  const scoped = await loadCssFamiliesBySlug(db, ["shared-slug", "other-u1"], {
+    ownerId: "u1",
+    allowedFamilyId: "u1__shared-slug",
+  });
+  assert.deepEqual([...scoped.keys()], ["shared-slug"]);
 });
 
 test("cycles, hidden, merged, and missing targets are omitted and visible duplicates win", async () => {
@@ -79,13 +98,15 @@ test("cycles, hidden, merged, and missing targets are omitted and visible duplic
     makeHeavyFamily("to-merged", { aliasOf: "merged-target" }),
     makeHeavyFamily("merged-target", { status: "merged" }),
     makeHeavyFamily("to-missing", { aliasOf: "nope" }),
-    { id: "dup-hidden", data: { slug: "dup", name: "Hidden Dup", status: "ready", hidden: true, faces: [] } },
-    { id: "dup-visible", data: { slug: "dup", name: "Visible Dup", status: "ready", faces: [] } },
+    { id: "dup-hidden", data: { ownerId: "u1", slug: "dup", name: "Hidden Dup", status: "ready", hidden: true, faces: [] } },
+    { id: "dup-visible", data: { ownerId: "u1", slug: "dup", name: "Visible Dup", status: "ready", faces: [] } },
   ];
   const { db } = createMockFirestore(docs);
-  const result = await loadCssFamiliesBySlug(db, [
-    "self-loop", "cyc-a", "to-hidden", "to-merged", "to-missing", "dup",
-  ]);
+  const result = await loadCssFamiliesBySlug(
+    db,
+    ["self-loop", "cyc-a", "to-hidden", "to-merged", "to-missing", "dup"],
+    { ownerId: "u1" },
+  );
   assert.deepEqual([...result.keys()], ["dup"]);
   assert.equal(result.get("dup").id, "dup-visible");
 });
@@ -104,9 +125,9 @@ test("benchmark: 20-family request with alias hops slashes round-trips and paylo
   }
 
   const before = createMockFirestore(docs);
-  const beforeRes = await loadCssFamiliesSequentialBaseline(before.db, requested);
+  const beforeRes = await loadCssFamiliesSequentialBaseline(before.db, requested, "u1");
   const after = createMockFirestore(docs);
-  const afterRes = await loadCssFamiliesBySlug(after.db, requested);
+  const afterRes = await loadCssFamiliesBySlug(after.db, requested, { ownerId: "u1" });
 
   assert.equal(afterRes.size, 20);
   assert.deepEqual([...afterRes.keys()].sort(), [...beforeRes.keys()].sort());

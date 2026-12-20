@@ -60,11 +60,18 @@ export interface FamilyMetadata {
   enrichment?: FamilyEnrichment;
 }
 
+export interface FontFamilyShare {
+  enabled: boolean;
+  token?: string;
+  updatedAt?: string;
+}
+
 export interface FontFamily {
   id: string;
   name: string;
   normalizedName: string;
   ownerId?: string;
+  share?: FontFamilyShare;
   foundry?: string;
   description: string;
   tags: string[];
