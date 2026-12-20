@@ -8,6 +8,7 @@ import { AggregateReadOverflowError, readQueryPages } from "../../storage/pagina
 import type { ImportTaskPayload } from "../tasks/enqueue";
 import { isImportBatchCanceled } from "../tasks/cancellation";
 import { applicationPhase, appliedFamilies, applyTaskFamilyId, applyTaskReviewId, applyTaskTerminal, issue, itemTerminal, list, mutationTerminal, ownerBatch, overflowReview, planTerminal, rebuildOnce, rowValue, sourceTerminal, verifiedPath } from "./reconcileBatchSupport";
+import { batchReconcileMatches } from "./reconcileBatchCompare";
 import { ENRICHMENT_JOBS_COLLECTION } from "../../enrichment/jobs/jobStore";
 
 export type BatchRef = Pick<DocumentReference, "path">;
@@ -80,23 +81,27 @@ export async function reconcileBatch(ref: BatchRef, deps: ReconcileBatchDependen
   if (batchData?.outcome === "canceled") return { outcome: "canceled", counters, terminalSummary, cataloguedFamilies: families.size, reviewItems, warnings, failures, audit };
   let cleanup: readonly CleanupResult[] | undefined;
   const allLifecycleRowsTerminal = items.length > 0 && sources.every(sourceTerminal) && items.every(itemTerminal) && plans.length > 0 && plans.every((plan) => planTerminal(plan, applyTasks)) && mutations.every(mutationTerminal) && applyTasks.every(applyTaskTerminal);
-  if (allLifecycleRowsTerminal && deps.deleteContainers) {
+  if (allLifecycleRowsTerminal && deps.deleteContainers && !Array.isArray(batchData?.cleanup)) {
     const paths = [...new Set([...sources, ...items].flatMap((row) => [row.storagePath, row.stagingPath]).filter((path) => verifiedPath(path, ownerId, batchId)))];
     cleanup = await deps.deleteContainers(ref, paths);
   }
+  const effectiveCleanup = cleanup ?? (Array.isArray(batchData?.cleanup) ? batchData.cleanup as readonly CleanupResult[] : undefined);
   const now = new Date();
   const invalidationToken = families.size > 0 ? `import-batch:${ownerId}:${batchId}:applied:${families.size}` : undefined;
   const priorPhases = (batchData?.phases as TerminalRecord | undefined) ?? {};
   const appPhase = applicationPhase(applyTasks, now);
   const nextPlanningState = planningFailed ? "failed" : plans.length > 0 ? (nonterminalTasks > 0 ? "applying" : failedTasks > 0 || reviewItems > 0 ? "partial" : "applied") : String(planningFailure?.state ?? "building");
-  const phases = { ...priorPhases, planning: { ...planningFailure, state: nextPlanningState, updatedAt: now }, application: appPhase, enrichment: { state: enrichmentPhase(enrichments), updatedAt: now } };
+  const enrichmentState = enrichmentPhase(enrichments);
+  const phases = { ...priorPhases, planning: { ...planningFailure, state: nextPlanningState, updatedAt: now }, application: appPhase, enrichment: { state: enrichmentState, updatedAt: now } };
   if (families.size > 0) await rebuildOnce(`${ownerId}/${batchId}:applied:${families.size}`, () => deps.rebuildSummary(ownerId, batchId, families.size));
   const stallPatch = settleStalled
     ? { failureCode: typeof batchData?.failureCode === "string" ? batchData.failureCode : "stale_batch", stalledAt: batchData?.stalledAt ?? now }
     : { failureCode: FieldValue.delete(), stalledAt: FieldValue.delete() };
-  await deps.writeBatch(ref, { counters, outcome, status: outcome, phases, terminalSummary, terminalIssues: { warnings, failures }, audit,
-    ...stallPatch, updatedAt: now, reconciliation: { state: "complete", completedAt: now },
-    ...(invalidationToken ? { catalogSummaryInvalidationToken: invalidationToken } : {}), ...(cleanup ? { cleanup } : {}) });
+  if (!batchReconcileMatches(batchData, { outcome, counters, planningState: nextPlanningState, applicationPhase: appPhase, enrichmentState, terminalSummary, audit, cleanup: effectiveCleanup, settleStalled })) {
+    await deps.writeBatch(ref, { counters, outcome, status: outcome, phases, terminalSummary, terminalIssues: { warnings, failures }, audit,
+      ...stallPatch, updatedAt: now, reconciliation: { state: "complete", completedAt: now },
+      ...(invalidationToken ? { catalogSummaryInvalidationToken: invalidationToken } : {}), ...(cleanup ? { cleanup } : {}) });
+  }
   return { outcome, counters, terminalSummary, cataloguedFamilies: families.size, reviewItems, warnings, failures, audit, ...(cleanup ? { cleanup } : {}) };
 }
 
