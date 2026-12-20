@@ -1,7 +1,7 @@
 import { ref, uploadBytesResumable, type UploadTask } from 'firebase/storage';
 import { v4 as uuid } from 'uuid';
 import { storage } from '@/lib/firebase/config';
-import type { DurableUploadResult } from '@/models/import-batch.models';
+import type { DurableUploadResult, FastIngestFailure, FastIngestFamilyResult } from '@/models/import-batch.models';
 import type { WalkedFile } from '@/utils/walkDirectoryEntries';
 import { fastIngestUrl } from './fastIngestEndpoint';
 
@@ -73,7 +73,10 @@ export async function runFastIngestUpload(opts: {
     });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Fast ingest failed (${res.status})`);
-    return { ok: true, batchId, phase: 'completed' };
+    const payload = await res.json().catch(() => ({})) as { families?: FastIngestFamilyResult[]; failed?: FastIngestFailure[] };
+    const families = Array.isArray(payload.families) ? payload.families : [];
+    const failed = Array.isArray(payload.failed) ? payload.failed : [];
+    return { ok: true, batchId, phase: 'completed', families, failed };
   } catch (error) {
     if (opts.isCancelled()) return { ok: false, phase: 'uploading', mutationStarted: false, error };
     return null;

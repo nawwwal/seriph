@@ -12,7 +12,7 @@ export async function recordFamilyPlanReview(input: {
     const [planSnap, taskSnap] = await Promise.all([tx.get(plan), tx.get(task)]);
     const result = { kind: "review", reasonCode: input.reasonCode };
     tx.set(task, { ...(taskSnap.exists ? taskSnap.data() : {}), status: "review", result, updatedAt: at });
-    tx.set(plan, { ...(planSnap.exists ? planSnap.data() : {}), state: "partial", application: { ...result, familyId: input.familyId, updatedAt: at }, updatedAt: at });
+    tx.set(plan, { ...(planSnap.exists ? planSnap.data() : {}), executionState: "partial", application: { ...result, familyId: input.familyId, updatedAt: at }, updatedAt: at });
   });
 }
 
@@ -27,10 +27,10 @@ export async function recordFamilyPlanAlreadyApplied(input: {
     const [planSnap, taskSnap] = await Promise.all([tx.get(plan), tx.get(task)]);
     const prior = new Set<string>(planSnap.data()?.appliedFamilyIds ?? []);
     prior.add(input.familyId);
-    const state = input.cleanFamilyIds.every((familyId) => prior.has(familyId)) ? "applied" : "applying";
+    const executionState = input.cleanFamilyIds.every((familyId) => prior.has(familyId)) ? "applied" : "applying";
     const result = { kind: "already_applied", familyVersion: input.familyVersion };
     const taskData = taskSnap.exists ? taskSnap.data() : {};
     tx.set(task, { ...taskData, status: "applied", result, updatedAt: at, transitions: [...(taskData?.transitions ?? []), { status: "applied", at }] });
-    tx.set(plan, { ...(planSnap.exists ? planSnap.data() : {}), state, appliedFamilyIds: [...prior], updatedAt: at });
+    tx.set(plan, { ...(planSnap.exists ? planSnap.data() : {}), executionState, appliedFamilyIds: [...prior], updatedAt: at });
   });
 }

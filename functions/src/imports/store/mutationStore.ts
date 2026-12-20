@@ -121,7 +121,7 @@ export async function commitFamilyMutation(input: MutationCommitInput): Promise<
     if (actualVersion !== input.expectedVersion) {
       const result = { kind: "replan_required" as const, expectedVersion: input.expectedVersion, actualVersion };
       tx.set(task, { ...(taskSnap.exists ? taskSnap.data() : {}), status: "replan_required", result, updatedAt: input.now });
-      tx.set(plan, { ...(planSnap.exists ? planSnap.data() : {}), state: "partial", application: { ...result, familyId: input.familyId, updatedAt: input.now }, updatedAt: input.now });
+      tx.set(plan, { ...(planSnap.exists ? planSnap.data() : {}), executionState: "partial", application: { ...result, familyId: input.familyId, updatedAt: input.now }, updatedAt: input.now });
       return result;
     }
     input.claims.forEach((claim, index) => {
@@ -139,7 +139,7 @@ export async function commitFamilyMutation(input: MutationCommitInput): Promise<
     tx.set(mutation, { mutationId: input.mutationId, familyId: input.familyId, familySlug: targetSlug, familyVersion: nextVersion, planVersion: input.plan.planVersion, status: "applied", createdAt: input.now });
     input.claims.forEach((claim, index) => tx.set(claimRefs[index]!, { ...claimRecord(claim), status: "committed", updatedAt: input.now }));
     tx.set(task, { ...(taskSnap.exists ? taskSnap.data() : {}), status: "applied", result: { kind: "applied", familyVersion: nextVersion }, updatedAt: input.now });
-    tx.set(plan, { ...(planSnap.exists ? planSnap.data() : {}), state: cleanIds.every((id) => applied.has(id)) ? "applied" : "applying", appliedFamilyIds: [...applied], updatedAt: input.now });
+    tx.set(plan, { ...(planSnap.exists ? planSnap.data() : {}), executionState: cleanIds.every((id) => applied.has(id)) ? "applied" : "applying", appliedFamilyIds: [...applied], updatedAt: input.now });
     return { kind: "committed", familyVersion: nextVersion, mutationId: input.mutationId };
   });
 }

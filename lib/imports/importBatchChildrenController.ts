@@ -1,6 +1,6 @@
 import type { ImportBatchChildren } from '@/lib/imports/mapImportBatch';
 
-export type ImportBatchChildKind = 'sources' | 'items' | 'plans';
+export type ImportBatchChildKind = 'batch' | 'sources' | 'items' | 'plans';
 export type ImportBatchChildrenRows = (rows: unknown[]) => void;
 export interface ImportBatchChildrenListener {
   subscribe(batchId: string, kind: ImportBatchChildKind, rows: ImportBatchChildrenRows, error: (error: unknown) => void): () => void;
@@ -56,7 +56,7 @@ export function createImportBatchChildrenController({ listener, api, onChange }:
     result = emptyChildren();
     return new Promise((resolve, reject) => {
       resolvePending = resolve; rejectPending = reject;
-      for (const kind of ['sources', 'items', 'plans'] as const) {
+      for (const kind of ['batch', 'sources', 'items', 'plans'] as const) {
         try { stops.push(listener.subscribe(batchId, kind, () => scheduleFetch(batchId), () => scheduleFetch(batchId))); }
         catch { scheduleFetch(batchId); }
       }

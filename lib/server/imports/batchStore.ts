@@ -66,7 +66,15 @@ const list = (value: unknown): Data[] => Array.isArray(value) ? value.filter((it
 const pageAfter = (rows: Data[], value: string | null) => { const id = decodeCursor(value); const index = id ? rows.findIndex((row) => String(row.id) === id) : -1; return rows.slice(index + 1, index + 102); };
 const taskState = (tasks: Map<string, Data>, familyId: string) => {
   const task = tasks.get(familyId); const status = typeof task?.status === 'string' ? task.status : 'waiting';
-  return { catalogueState: status, state: status === 'failed' ? 'failed' : status === 'applied' ? 'ready' : 'processing', retryable: status === 'failed' && task?.retryable !== false, attempts: typeof task?.attempts === 'number' ? task.attempts : 0, maxAttempts: typeof task?.maxAttempts === 'number' ? task.maxAttempts : 3 };
+  const result = task?.result && typeof task.result === 'object' ? task.result as Data : undefined;
+  const error = task?.error && typeof task.error === 'object' ? task.error as Data : undefined;
+  const attempts = typeof task?.attempts === 'number' ? task.attempts : 0;
+  const maxAttempts = typeof task?.maxAttempts === 'number' ? task.maxAttempts : 3;
+  if (status === 'applied') return { catalogueState: 'applied', state: 'ready', applied: true, retryable: false, attempts, maxAttempts };
+  if (status === 'review') return { catalogueState: 'review', state: 'review', applied: false, retryable: false, reasonCode: typeof result?.reasonCode === 'string' ? result.reasonCode : 'needs_review', attempts, maxAttempts };
+  if (status === 'replan_required') return { catalogueState: 'replan_required', state: 'failed', applied: false, retryable: true, reasonCode: 'version_conflict', attempts, maxAttempts };
+  if (status === 'failed') return { catalogueState: 'failed', state: 'failed', applied: false, retryable: task?.retryable !== false, reasonCode: typeof task?.lastError === 'string' ? task.lastError : typeof error?.code === 'string' ? error.code : 'apply_failed', attempts, maxAttempts };
+  return { catalogueState: status, state: 'processing', applied: false, retryable: false, attempts, maxAttempts };
 };
 const familyRows = (plan: Data, tasks: Map<string, Data>, enrichmentState: unknown) => list(plan.families).map((family) => {
   const faces = list(family.faces); const familyId = String(family.familyId ?? family.id ?? '');
