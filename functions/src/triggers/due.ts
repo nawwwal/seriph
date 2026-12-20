@@ -8,6 +8,7 @@ import { DUE_EVENT_OPTIONS } from "../options";
 
 type Data = Record<string, unknown> | undefined;
 type TimedValue = { toMillis(): number } | Date | number | string | undefined;
+export const BATCH_RECOVERY_WINDOW_MS = 15 * 60_000;
 
 function millis(value: TimedValue): number | undefined {
   if (value && typeof value === "object" && "toMillis" in value) return value.toMillis();
@@ -66,20 +67,36 @@ export const queueSourceExpiry = onDocumentWritten({
     resourceId: event.params.sourceId, eventId: event.id, observedAtMs, dueAtMs });
 });
 
+export function batchRecoveryDue(
+  before: Data,
+  after: Data,
+  beforeUpdatedAtMs: number | undefined,
+  observedAtMs: number,
+): number | undefined {
+  if (after?.outcome !== "active") return undefined;
+  const enteredActive = before?.outcome !== "active";
+  const windowAdvanced = beforeUpdatedAtMs === undefined
+    || Math.floor(observedAtMs / BATCH_RECOVERY_WINDOW_MS) > Math.floor(beforeUpdatedAtMs / BATCH_RECOVERY_WINDOW_MS);
+  if (!enteredActive && !windowAdvanced) return undefined;
+  return observedAtMs + BATCH_RECOVERY_WINDOW_MS;
+}
+
 export const queueBatchRecovery = onDocumentWritten({
   ...DUE_EVENT_OPTIONS, document: "users/{ownerId}/importBatches/{batchId}",
 }, async (event) => {
   const after = event.data?.after;
   const observedAtMs = after?.updateTime?.toMillis();
   if (!after || observedAtMs === undefined) return;
-  if (pendingDispatch(after.data()?.pendingDispatch)) {
+  const afterData = after.data() as Data;
+  if (pendingDispatch(afterData?.pendingDispatch)) {
     const current = await after.ref.get();
     const pending = pendingDispatch(current.data()?.pendingDispatch);
     if (pending) await deliverPendingDispatch(getFirestore(), after.ref, pending, enqueueImportTask);
     return;
   }
-  if (after.data()?.outcome !== "active") return;
-  const dueAtMs = observedAtMs + 15 * 60_000;
+  const before = event.data?.before;
+  const dueAtMs = batchRecoveryDue(before?.data() as Data, afterData, before?.updateTime?.toMillis(), observedAtMs);
+  if (dueAtMs === undefined) return;
   await queue({ kind: "recover_batch", ownerId: event.params.ownerId, batchId: event.params.batchId,
     resourceId: event.params.batchId, eventId: event.id, observedAtMs, dueAtMs });
 });

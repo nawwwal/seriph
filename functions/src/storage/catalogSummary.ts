@@ -72,18 +72,22 @@ export async function rebuildCatalogSummary(db: Firestore, ownerId: string, task
   const pending = pendingSummaryRebuilds.get(taskKey);
   if (pending) return pending;
   const work = (async () => {
-  const ref = db.collection(SUMMARY_COLLECTION).doc(ownerId);
-  const families = await readQueryPages(db.collection(FAMILY_COLLECTION).where('ownerId', '==', ownerId)
-    .select('name', 'styleCount', 'faces', 'createdAt', 'hidden'), FAMILY_COLLECTION);
-  const invalidationToken = taskKey.startsWith('import-batch:') ? taskKey : undefined;
-  await db.runTransaction(async (tx) => {
-    const current = await tx.get(ref); const data = current.data();
-    const tokens = processedTokens(data);
-    if (invalidationToken && tokens.includes(invalidationToken)) return;
-    const summary = summarizeCatalogFamilyRecords(families.map((doc) => doc.data()), new Date().toISOString(), revision(data));
-    const cappedTokens = invalidationToken ? [...tokens, invalidationToken].slice(-50) : tokens.slice(-50);
-    tx.set(ref, { ...summary, ...(invalidationToken ? { lastInvalidationToken: invalidationToken, catalogSummaryInvalidationTokens: cappedTokens } : data?.lastInvalidationToken ? { lastInvalidationToken: data.lastInvalidationToken } : {}) });
-  });
+    const ref = db.collection(SUMMARY_COLLECTION).doc(ownerId);
+    const invalidationToken = taskKey.startsWith('import-batch:') ? taskKey : undefined;
+    if (invalidationToken) {
+      const existing = await ref.get();
+      if (processedTokens(existing.data()).includes(invalidationToken)) return;
+    }
+    const families = await readQueryPages(db.collection(FAMILY_COLLECTION).where('ownerId', '==', ownerId)
+      .select('name', 'styleCount', 'faces', 'createdAt', 'hidden'), FAMILY_COLLECTION);
+    await db.runTransaction(async (tx) => {
+      const current = await tx.get(ref); const data = current.data();
+      const tokens = processedTokens(data);
+      if (invalidationToken && tokens.includes(invalidationToken)) return;
+      const summary = summarizeCatalogFamilyRecords(families.map((doc) => doc.data()), new Date().toISOString(), revision(data));
+      const cappedTokens = invalidationToken ? [...tokens, invalidationToken].slice(-50) : tokens.slice(-50);
+      tx.set(ref, { ...summary, ...(invalidationToken ? { lastInvalidationToken: invalidationToken, catalogSummaryInvalidationTokens: cappedTokens } : data?.lastInvalidationToken ? { lastInvalidationToken: data.lastInvalidationToken } : {}) });
+    });
   })();
   pendingSummaryRebuilds.set(taskKey, work);
   try { await work; } finally { if (pendingSummaryRebuilds.get(taskKey) === work) pendingSummaryRebuilds.delete(taskKey); }

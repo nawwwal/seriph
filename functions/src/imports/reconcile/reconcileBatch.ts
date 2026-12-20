@@ -8,6 +8,7 @@ import { AggregateReadOverflowError, readQueryPages } from "../../storage/pagina
 import type { ImportTaskPayload } from "../tasks/enqueue";
 import { isImportBatchCanceled } from "../tasks/cancellation";
 import { appliedFamilies, enrichmentTerminal, issue, itemTerminal, list, mutationTerminal, ownerBatch, overflowReview, planTerminal, rebuildOnce, rowValue, sourceTerminal, verifiedPath } from "./reconcileBatchSupport";
+import { batchReconcileMatches } from "./reconcileBatchCompare";
 import { ENRICHMENT_JOBS_COLLECTION } from "../../enrichment/jobs/jobStore";
 
 export type BatchRef = Pick<DocumentReference, "path">;
@@ -78,11 +79,14 @@ export async function reconcileBatch(ref: BatchRef, deps: ReconcileBatchDependen
   }
   const invalidationToken = families.size > 0 ? `import-batch:${ownerId}:${batchId}:applied:${families.size}` : undefined;
   const priorPhases = (batchData?.phases as TerminalRecord | undefined) ?? {};
-  const phases = { ...priorPhases, enrichment: { state: enrichmentPhase(enrichments), updatedAt: new Date() } };
+  const enrichmentState = enrichmentPhase(enrichments);
+  const phases = { ...priorPhases, enrichment: { state: enrichmentState, updatedAt: new Date() } };
   if (families.size > 0) await rebuildOnce(`${ownerId}/${batchId}:applied:${families.size}`, () => deps.rebuildSummary(ownerId, batchId, families.size));
-  await deps.writeBatch(ref, { counters, outcome, status: outcome, phases, terminalSummary, terminalIssues: { warnings, failures }, audit,
-    failureCode: FieldValue.delete(), stalledAt: FieldValue.delete(), updatedAt: new Date(), reconciliation: { state: "complete", completedAt: new Date() },
-    ...(invalidationToken ? { catalogSummaryInvalidationToken: invalidationToken } : {}), ...(cleanup ? { cleanup } : {}) });
+  if (!batchReconcileMatches(batchData, { outcome, counters, enrichmentState, terminalSummary, audit, cleanup })) {
+    await deps.writeBatch(ref, { counters, outcome, status: outcome, phases, terminalSummary, terminalIssues: { warnings, failures }, audit,
+      failureCode: FieldValue.delete(), stalledAt: FieldValue.delete(), updatedAt: new Date(), reconciliation: { state: "complete", completedAt: new Date() },
+      ...(invalidationToken ? { catalogSummaryInvalidationToken: invalidationToken } : {}), ...(cleanup ? { cleanup } : {}) });
+  }
   return { outcome, counters, terminalSummary, cataloguedFamilies: families.size, reviewItems, warnings, failures, audit, ...(cleanup ? { cleanup } : {}) };
 }
 
