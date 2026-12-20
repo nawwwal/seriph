@@ -27,6 +27,22 @@
       ]
     },
     {
+      "collectionGroup": "fontfamilies",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerId", "order": "ASCENDING" },
+        { "fieldPath": "mergedInto", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "fontfamilies",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerId", "order": "ASCENDING" },
+        { "fieldPath": "aliasOf", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "ingests",
       "queryScope": "COLLECTION_GROUP",
       "fields": [

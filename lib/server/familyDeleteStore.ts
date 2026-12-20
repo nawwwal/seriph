@@ -1,4 +1,4 @@
-import { type Firestore } from 'firebase-admin/firestore';
+import { type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { Storage } from 'firebase-admin/storage';
 import { buildFamilyHardDeletePlan } from '@/lib/server/familyDeletePlan';
 import {
@@ -9,21 +9,48 @@ import {
   type HardDeletePlan,
   type MutationResult,
 } from '@/lib/server/familyMutationTypes';
-import { isRecord } from '@/lib/server/familyMutationUtils';
+import { isRecord, unique } from '@/lib/server/familyMutationUtils';
 import { docIdMap, getFamilyInputs, type ResolvedFamilyInput } from '@/lib/server/familyMutationStore';
 import { cleanupSuggestionsForFamilies } from '@/lib/server/mergeSuggestions';
 
-async function listAliasInputsForTargets(db: Firestore, uid: string, targetIds: string[]): Promise<ResolvedFamilyInput[]> {
-  const snap = await db.collection(FAMILIES_COLLECTION).where('ownerId', '==', uid).get();
-  const targets = new Set(targetIds);
-  return snap.docs.flatMap((doc): ResolvedFamilyInput[] => {
-    const data: CatalogFamily = { ...doc.data() };
-    const target = typeof data.mergedInto === 'string' ? data.mergedInto : data.aliasOf;
-    if (typeof target !== 'string' || !targets.has(target)) return [];
-    const familyId = typeof data.slug === 'string' ? data.slug : doc.id;
-    const input: FamilyInput = { familyId, data: { ...data, id: data.id ?? familyId, slug: data.slug ?? familyId } };
-    return [{ input, docId: doc.id }];
-  });
+const FIRESTORE_IN_LIMIT = 30;
+const ALIAS_SELECT_FIELDS = ['id', 'ownerId', 'slug', 'mergedInto', 'aliasOf', 'faces'] as const;
+
+function chunkIds(ids: string[], size = FIRESTORE_IN_LIMIT): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) chunks.push(ids.slice(i, i + size));
+  return chunks;
+}
+
+function toResolvedAlias(doc: QueryDocumentSnapshot, targets: Set<string>): ResolvedFamilyInput | null {
+  const data: CatalogFamily = { ...doc.data() };
+  const target = typeof data.mergedInto === 'string' ? data.mergedInto : data.aliasOf;
+  if (typeof target !== 'string' || !targets.has(target)) return null;
+  const familyId = typeof data.slug === 'string' ? data.slug : doc.id;
+  const input: FamilyInput = { familyId, data: { ...data, id: data.id ?? familyId, slug: data.slug ?? familyId } };
+  return { input, docId: doc.id };
+}
+
+export async function listAliasInputsForTargets(db: Firestore, uid: string, targetIds: string[]): Promise<ResolvedFamilyInput[]> {
+  const dedupedIds = unique(targetIds);
+  if (dedupedIds.length === 0) return [];
+  const collection = db.collection(FAMILIES_COLLECTION);
+  const snapshots = await Promise.all(
+    chunkIds(dedupedIds).flatMap((chunk) => [
+      collection.where('ownerId', '==', uid).where('mergedInto', 'in', chunk).select(...ALIAS_SELECT_FIELDS).get(),
+      collection.where('ownerId', '==', uid).where('aliasOf', 'in', chunk).select(...ALIAS_SELECT_FIELDS).get(),
+    ])
+  );
+  const targets = new Set(dedupedIds);
+  const byDocId = new Map<string, ResolvedFamilyInput>();
+  for (const snap of snapshots) {
+    for (const doc of snap.docs) {
+      if (byDocId.has(doc.id)) continue;
+      const resolved = toResolvedAlias(doc, targets);
+      if (resolved) byDocId.set(doc.id, resolved);
+    }
+  }
+  return [...byDocId.values()];
 }
 
 async function deleteStoragePath(storage: Storage, storagePath: string): Promise<void> {
