@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import FamilyCover from '@/components/font/FamilyCover';
 import { FontFamily } from '@/models/font.models';
@@ -22,24 +22,32 @@ interface ShelfFamilyGridProps {
 function FamilyCard({
   family,
   className,
-  ...props
-}: Omit<ShelfFamilyGridProps, 'families' | 'isRefreshing'> & {
+  shelfMode,
+  coverSeed,
+  isSelectionMode,
+  isSelected,
+  onToggleSelected,
+  onOpenContextMenu,
+}: {
   family: FontFamily | ShelfFamily;
   className: string;
+  shelfMode: 'spines' | 'covers';
+  coverSeed: number;
+  isSelectionMode: boolean;
+  isSelected: boolean;
+  onToggleSelected?: (familyId: string) => void;
+  onOpenContextMenu: (event: { familyId: string; x: number; y: number }) => void;
 }) {
-  const selectionState = props.selectionState;
-  const isSelectionMode = selectionState.mode === 'selecting';
-  const selectedIds = isSelectionMode ? selectionState.selectedFamilyIds : [];
   return (
     <div className={className} data-shelf-family-id={family.id}>
       <FamilyCover
         family={family}
-        mode={props.shelfMode}
-        coverSeed={props.coverSeed}
+        mode={shelfMode}
+        coverSeed={coverSeed}
         isSelectionMode={isSelectionMode}
-        isSelected={selectedIds.includes(family.id)}
-        onToggleSelected={props.onToggleSelected}
-        onOpenContextMenu={props.onOpenContextMenu}
+        isSelected={isSelected}
+        onToggleSelected={onToggleSelected}
+        onOpenContextMenu={onOpenContextMenu}
       />
     </div>
   );
@@ -50,18 +58,20 @@ function familyMotionToken(family: FontFamily | ShelfFamily): string {
   return `${family.id}\u0000${updatedAt}`;
 }
 
+function buildFamilyMotionTokens(families: Array<FontFamily | ShelfFamily>): FamilyMotionTokens {
+  return new Map(families.map((family) => [family.id, familyMotionToken(family)]));
+}
+
 export default function ShelfFamilyGrid(props: ShelfFamilyGridProps) {
   const shouldReduceMotion = useReducedMotion() ?? false;
-  const nextFamilyTokens: FamilyMotionTokens = new Map(
-    props.families.map((family) => [family.id, familyMotionToken(family)])
-  );
   const [previousFamilies, setPreviousFamilies] = useState(() => props.families);
   const [previousFamilyTokens, setPreviousFamilyTokens] = useState<FamilyMotionTokens>(
-    () => nextFamilyTokens
+    () => buildFamilyMotionTokens(props.families)
   );
   const [animatedFamilyIds, setAnimatedFamilyIds] = useState<Set<string>>(() => new Set());
 
   if (previousFamilies !== props.families) {
+    const nextFamilyTokens = buildFamilyMotionTokens(props.families);
     const nextAnimatedFamilyIds = shouldReduceMotion
       ? new Set<string>()
       : new Set(
@@ -75,11 +85,24 @@ export default function ShelfFamilyGrid(props: ShelfFamilyGridProps) {
     setAnimatedFamilyIds(nextAnimatedFamilyIds);
   }
 
+  const isSelectionMode = props.selectionState.mode === 'selecting';
+  const selectedIdSet = useMemo(
+    () => (props.selectionState.mode === 'selecting'
+      ? new Set(props.selectionState.selectedFamilyIds)
+      : null),
+    [props.selectionState],
+  );
+
   return props.families.map((family) => (
     <FamilyCard
       key={family.id}
-      {...props}
       family={family}
+      shelfMode={props.shelfMode}
+      coverSeed={props.coverSeed}
+      isSelectionMode={isSelectionMode}
+      isSelected={selectedIdSet?.has(family.id) ?? false}
+      onToggleSelected={props.onToggleSelected}
+      onOpenContextMenu={props.onOpenContextMenu}
       className={`h-full ${props.isRefreshing ? 'shimmer' : ''} ${animatedFamilyIds.has(family.id) ? 'shelf-card-enter' : ''}`}
     />
   ));
