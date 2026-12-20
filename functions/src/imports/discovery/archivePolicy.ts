@@ -52,6 +52,12 @@ const isSymlink = (entry: ArchiveEntryMetadata): boolean => {
   return (entry.versionMadeBy ?? 0) >>> 8 === 3 && (unix & 0xf000) === 0xa000;
 };
 
+export const hasUntrustedEntrySize = (entry: Pick<ArchiveEntryMetadata, "flags" | "uncompressedSize">): boolean =>
+  entry.uncompressedSize === 0 || (entry.flags & 0x0008) !== 0;
+
+export const exceedsCompressionRatio = (extractedBytes: number, compressedBytes: number, maxCompressionRatio: number): boolean =>
+  extractedBytes > 0 && (compressedBytes <= 0 || extractedBytes / compressedBytes > maxCompressionRatio);
+
 export function assessArchiveEntry(entry: ArchiveEntryMetadata, limits: ArchiveLimits, expandedBytes = 0): ArchiveDecision {
   const safePath = normalizeArchivePath(entry.entryPath, limits.maxPathBytes);
   if (typeof safePath !== "string") return safePath;
@@ -59,7 +65,7 @@ export function assessArchiveEntry(entry: ArchiveEntryMetadata, limits: ArchiveL
   if (isSymlink(entry)) return review(entry.entryPath, "symlink_entry");
   if (![0, 8].includes(entry.compressionMethod)) return review(entry.entryPath, "unsupported_entry");
   if (entry.uncompressedSize > limits.maxEntryBytes) return review(entry.entryPath, "entry_size");
-  if (entry.compressedSize <= 0 ? entry.uncompressedSize > 0 : entry.uncompressedSize / entry.compressedSize > limits.maxCompressionRatio) {
+  if (exceedsCompressionRatio(entry.uncompressedSize, entry.compressedSize, limits.maxCompressionRatio)) {
     return review(entry.entryPath, "compression_ratio");
   }
   if (expandedBytes + entry.uncompressedSize > limits.maxExpandedBatchBytes) return review(entry.entryPath, "expanded_size");
