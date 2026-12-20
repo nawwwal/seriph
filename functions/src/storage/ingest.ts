@@ -87,8 +87,9 @@ export async function ingestFont(params: {
   originalFilename: string;
   ownerId?: string;
   contentType?: string;
+  skipSummaryRebuild?: boolean;
 }): Promise<IngestResult | null> {
-  const { fileBuffer, originalFilename, ownerId, contentType } = params;
+  const { fileBuffer, originalFilename, ownerId, contentType, skipSummaryRebuild } = params;
 
   const parsed = await serverParseFontFile(fileBuffer, originalFilename);
   if (!parsed) return null;
@@ -126,6 +127,7 @@ export async function ingestFont(params: {
     ownerId,
     familyAxes: axes,
     face,
+    skipSummaryRebuild,
   });
 
   logger.info(`[${originalFilename}] Ingested into family ${slug} as face ${face.id}.`);
