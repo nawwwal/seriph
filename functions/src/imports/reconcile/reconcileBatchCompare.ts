@@ -50,6 +50,7 @@ export function batchReconcileMatches(existing: TerminalRecord | undefined, next
     ? typeof existing.failureCode === "string" && !isCleared(existing.stalledAt)
     : isCleared(existing.failureCode) && isCleared(existing.stalledAt);
   return existing.outcome === next.outcome
+    && existing.status === next.outcome
     && planning?.state === next.planningState
     && deepEqual(withoutUpdatedAt(application), withoutUpdatedAt(next.applicationPhase))
     && enrichment?.state === next.enrichmentState

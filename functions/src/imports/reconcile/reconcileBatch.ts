@@ -81,10 +81,11 @@ export async function reconcileBatch(ref: BatchRef, deps: ReconcileBatchDependen
   if (batchData?.outcome === "canceled") return { outcome: "canceled", counters, terminalSummary, cataloguedFamilies: families.size, reviewItems, warnings, failures, audit };
   let cleanup: readonly CleanupResult[] | undefined;
   const allLifecycleRowsTerminal = items.length > 0 && sources.every(sourceTerminal) && items.every(itemTerminal) && plans.length > 0 && plans.every((plan) => planTerminal(plan, applyTasks)) && mutations.every(mutationTerminal) && applyTasks.every(applyTaskTerminal);
-  if (allLifecycleRowsTerminal && deps.deleteContainers) {
+  if (allLifecycleRowsTerminal && deps.deleteContainers && !Array.isArray(batchData?.cleanup)) {
     const paths = [...new Set([...sources, ...items].flatMap((row) => [row.storagePath, row.stagingPath]).filter((path) => verifiedPath(path, ownerId, batchId)))];
     cleanup = await deps.deleteContainers(ref, paths);
   }
+  const effectiveCleanup = cleanup ?? (Array.isArray(batchData?.cleanup) ? batchData.cleanup as readonly CleanupResult[] : undefined);
   const now = new Date();
   const invalidationToken = families.size > 0 ? `import-batch:${ownerId}:${batchId}:applied:${families.size}` : undefined;
   const priorPhases = (batchData?.phases as TerminalRecord | undefined) ?? {};
@@ -96,7 +97,7 @@ export async function reconcileBatch(ref: BatchRef, deps: ReconcileBatchDependen
   const stallPatch = settleStalled
     ? { failureCode: typeof batchData?.failureCode === "string" ? batchData.failureCode : "stale_batch", stalledAt: batchData?.stalledAt ?? now }
     : { failureCode: FieldValue.delete(), stalledAt: FieldValue.delete() };
-  if (!batchReconcileMatches(batchData, { outcome, counters, planningState: nextPlanningState, applicationPhase: appPhase, enrichmentState, terminalSummary, audit, cleanup, settleStalled })) {
+  if (!batchReconcileMatches(batchData, { outcome, counters, planningState: nextPlanningState, applicationPhase: appPhase, enrichmentState, terminalSummary, audit, cleanup: effectiveCleanup, settleStalled })) {
     await deps.writeBatch(ref, { counters, outcome, status: outcome, phases, terminalSummary, terminalIssues: { warnings, failures }, audit,
       ...stallPatch, updatedAt: now, reconciliation: { state: "complete", completedAt: now },
       ...(invalidationToken ? { catalogSummaryInvalidationToken: invalidationToken } : {}), ...(cleanup ? { cleanup } : {}) });
