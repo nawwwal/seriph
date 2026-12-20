@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { assessArchiveEntry, review, type ArchiveDecision } from "../discovery/archivePolicy";
+import { assessArchiveEntry, hasUntrustedEntrySize, review, type ArchiveDecision } from "../discovery/archivePolicy";
 import { archiveStagingPath } from "../discovery/archivePaths";
 import { extractEntryBounded, type ArchiveChild } from "../discovery/discoverZip";
 import { createChunkedBudgetReserver, createThrottledCancelCheck, createThrottledLeaseRenewer } from "../discovery/archiveLoopControls";
@@ -71,7 +71,9 @@ export async function handleArchive(request: ArchiveWorkerRequest, deps: Archive
     await deps.persistence.createArchive(source, itemId); await deps.lease.renew(payload, name, lease.attempt);
     const cancel = createThrottledCancelCheck(deps.isCanceled ? () => deps.isCanceled!(payload.ownerId, payload.batchId) : undefined);
     const leaseRenewer = createThrottledLeaseRenewer(() => deps.lease.renew(payload, name, lease.attempt));
-    const budget = createChunkedBudgetReserver({ itemId, maxBytes: deps.limits.maxExpandedBatchBytes, reserve: (reservationId, bytes) => deps.persistence.reserve({ ownerId: source.ownerId, batchId: source.batchId, reservationId, bytes, maxBytes: deps.limits.maxExpandedBatchBytes }) });
+    const budget = createChunkedBudgetReserver({ itemId, maxBytes: deps.limits.maxExpandedBatchBytes,
+      reserve: (reservationId, bytes) => deps.persistence.reserve({ ownerId: source.ownerId, batchId: source.batchId, reservationId, bytes, maxBytes: deps.limits.maxExpandedBatchBytes }),
+      reconcile: deps.persistence.reconcile ? (reservationId, bytes) => deps.persistence.reconcile!({ ownerId: source.ownerId, batchId: source.batchId, reservationId, bytes, maxBytes: deps.limits.maxExpandedBatchBytes }) : undefined });
     const observed = observe(source.createReadStream(), maxBytes); const parser = deps.parser ?? defaultParser;
     let entryCount = 0;
     for await (const entry of parser(observed.stream)) {
@@ -82,11 +84,18 @@ export async function handleArchive(request: ArchiveWorkerRequest, deps: Archive
       if (entry.type === "Directory" && decision.action === "stage") { await drain(entry, deps.limits.maxEntryBytes); continue; }
       if (decision.action === "review") { reviews.push({ ...decision, parentItemId: itemId }); await drain(entry, deps.limits.maxEntryBytes); continue; }
       if (seen.has(decision.normalizedPath!)) { reviews.push({ ...review(entry.path, "path_collision"), parentItemId: itemId }); await drain(entry, deps.limits.maxEntryBytes); continue; }
-      const reservation = await budget.reserve(entry.path, entry.uncompressedSize);
+      const planned = hasUntrustedEntrySize(entry) ? 0 : entry.uncompressedSize;
+      const reservation = await budget.reserve(entry.path, planned);
       if (reservation.kind === "exceeded") { reviews.push({ ...review(entry.path, "expanded_size"), parentItemId: itemId }); await drain(entry, deps.limits.maxEntryBytes); continue; }
-      const extracted = await extractEntryBounded(entry, deps.limits.maxEntryBytes, reservation.remainingBytes + reservation.reservationBytes);
+      const extractionBudget = (planned === 0 && reservation.kind === "exists")
+        ? deps.limits.maxExpandedBatchBytes
+        : Math.min(deps.limits.maxExpandedBatchBytes, expanded + reservation.remainingBytes + reservation.reservationBytes);
+      const extracted = await extractEntryBounded(entry, deps.limits.maxEntryBytes, extractionBudget, expanded, {
+        maxCompressionRatio: deps.limits.maxCompressionRatio, compressedBytes: (entry.flags & 0x0008) !== 0 ? 0 : entry.compressedSize, archiveByteSize: expectedSize, cumulativeExtractedBytes: expanded,
+      });
       if (!Buffer.isBuffer(extracted)) { reviews.push({ ...extracted, parentItemId: itemId }); continue; }
-      budget.reconcileActual(entry.uncompressedSize, extracted.byteLength);
+      const committed = await budget.commitActual(entry.path, planned, extracted.byteLength);
+      if (committed.kind === "exceeded") { reviews.push({ ...review(entry.path, "expanded_size"), parentItemId: itemId }); continue; }
       if (await cancel.isCanceled()) { await pool.drain().catch(() => undefined); await deps.lease.complete(payload, name, lease.attempt); return { status: 204 }; }
       const child = childFor(source, itemId, decision.normalizedPath!, extracted); const inventory = await buildInventoryItem(child.input);
       const finalChild = { ...child, inventory: { ...inventory, stagingPath: child.staging.path }, staging: { ...child.staging, contentHash: inventory.sha256 }, task: { ...child.task, resourceId: inventory.itemId } };

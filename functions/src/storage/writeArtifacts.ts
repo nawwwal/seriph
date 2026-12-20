@@ -4,6 +4,18 @@ import { toWoff2, FontFormat } from "./transcode";
 import { servedPath, originalPath, publicBucketName } from "../config/catalogConfig";
 
 const PRIVATE_CACHE = "private, no-store";
+const FONT_MIME_BY_FORMAT: Record<string, string> = {
+  ttf: "font/ttf",
+  otf: "font/otf",
+  woff: "font/woff",
+  woff2: "font/woff2",
+};
+
+/** Resolve an allowlisted font MIME type from a parsed FontFormat. */
+export function fontContentType(format: FontFormat | string): string {
+  const normalized = format.trim().replace(/^\./, "").toLowerCase();
+  return FONT_MIME_BY_FORMAT[normalized] ?? "application/octet-stream";
+}
 
 export interface WrittenArtifacts {
   origStoragePath: string;
@@ -19,20 +31,20 @@ export async function writeArtifacts(params: {
   version: string;
   fileBuffer: Buffer;
   format: FontFormat;
-  origExt: string;
+  origExt?: string;
   origFilename: string;
   woff2Filename: string;
-  contentType?: string;
   logLabel: string;
 }): Promise<WrittenArtifacts> {
-  const { ownerId, slug, version, fileBuffer, format, origExt, origFilename, woff2Filename, contentType, logLabel } = params;
+  const { ownerId, slug, version, fileBuffer, format, origFilename, woff2Filename, logLabel } = params;
   const bucket = getStorage().bucket(publicBucketName());
+  const origContentType = fontContentType(format);
 
   const origStoragePath = originalPath(ownerId, slug, version, origFilename);
   const [, woff2] = await Promise.all([
     bucket.file(origStoragePath).save(fileBuffer, {
       resumable: false,
-      contentType: contentType || `font/${origExt}`,
+      contentType: origContentType,
       metadata: { cacheControl: PRIVATE_CACHE },
     }),
     toWoff2(fileBuffer, format),
@@ -51,7 +63,7 @@ export async function writeArtifacts(params: {
     servedStoragePath = servedPath(ownerId, slug, version, origFilename);
     await bucket.file(servedStoragePath).save(fileBuffer, {
       resumable: false,
-      contentType: contentType || `font/${origExt}`,
+      contentType: origContentType,
       metadata: { cacheControl: PRIVATE_CACHE },
     });
   }

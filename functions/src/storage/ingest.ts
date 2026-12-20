@@ -86,10 +86,9 @@ export async function ingestFont(params: {
   fileBuffer: Buffer;
   originalFilename: string;
   ownerId?: string;
-  contentType?: string;
   skipSummaryRebuild?: boolean;
 }): Promise<IngestResult | null> {
-  const { fileBuffer, originalFilename, ownerId, contentType, skipSummaryRebuild } = params;
+  const { fileBuffer, originalFilename, ownerId, skipSummaryRebuild } = params;
   const cleanOwnerId = ownerId?.trim();
   if (!cleanOwnerId) throw new Error("ownerId is required to ingest font artifacts");
 
@@ -107,7 +106,7 @@ export async function ingestFont(params: {
   const version = hash.slice(0, 8);
 
   const { origStoragePath, servedStoragePath, servedFilename } = await writeArtifacts({
-    ownerId: cleanOwnerId, slug, version, fileBuffer, format, origExt, origFilename, woff2Filename, contentType, logLabel: originalFilename,
+    ownerId: cleanOwnerId, slug, version, fileBuffer, format, origExt, origFilename, woff2Filename, logLabel: originalFilename,
   });
 
   const { axes } = plan;

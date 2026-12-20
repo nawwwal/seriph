@@ -1,6 +1,6 @@
 import * as unzipper from "unzipper";
 import { buildInventoryItem, type InventoryInput, type InventoryItem, type InventoryProvenance } from "./inventory";
-import { assessArchiveEntry, type ArchiveDecision, type ArchiveLimits, review } from "./archivePolicy";
+import { assessArchiveEntry, exceedsCompressionRatio, hasUntrustedEntrySize, type ArchiveDecision, type ArchiveLimits, review } from "./archivePolicy";
 import { archiveStagingPath } from "./archivePaths";
 import { createChunkedBudgetReserver, createThrottledCancelCheck } from "./archiveLoopControls";
 import type { ImportTaskPayload } from "../tasks/enqueue";
@@ -15,9 +15,11 @@ export interface ArchiveDiscovery { children: ArchiveChild[]; reviews: ArchiveDe
 export interface DiscoverZipInput extends Omit<InventoryProvenance, "bytes"> {
   archiveItemId: string; bytes: Buffer; limits: ArchiveLimits; depth?: number;
   reserve?: (reservationId: string, bytes: number) => Promise<ArchiveReservation>;
+  reconcile?: (reservationId: string, bytes: number) => Promise<ArchiveReservation>;
   isCanceled?: () => Promise<boolean>;
 }
 export interface ArchiveReservation { kind: "reserved" | "exists" | "exceeded"; remainingBytes: number; reservationBytes: number }
+export interface EntryRatioLimit { maxCompressionRatio: number; compressedBytes?: number; archiveByteSize?: number; cumulativeExtractedBytes?: number }
 
 type ZipFile = unzipper.File;
 export interface StreamEntry { path: string; stream: () => AsyncIterable<Uint8Array> }
@@ -27,13 +29,24 @@ const metadata = (file: ZipFile) => ({
   versionMadeBy: file.versionMadeBy, externalFileAttributes: file.externalFileAttributes,
 });
 
-export async function extractEntryBounded(entry: StreamEntry, maxEntryBytes: number, maxExpandedBatchBytes: number, expandedBytes = 0): Promise<Buffer | ArchiveDecision> {
+const destroyStream = (stream: AsyncIterable<Uint8Array>): void => {
+  if ("destroy" in stream) (stream as AsyncIterable<Uint8Array> & { destroy?: () => void }).destroy?.();
+};
+const exceedsRatioLimit = (total: number, limit?: EntryRatioLimit): boolean => {
+  if (!limit || total <= 0) return false;
+  if (limit.compressedBytes !== undefined && limit.compressedBytes > 0) return exceedsCompressionRatio(total, limit.compressedBytes, limit.maxCompressionRatio);
+  if (limit.archiveByteSize !== undefined && limit.archiveByteSize > 0) return exceedsCompressionRatio((limit.cumulativeExtractedBytes ?? 0) + total, limit.archiveByteSize, limit.maxCompressionRatio);
+  return true;
+};
+
+export async function extractEntryBounded(entry: StreamEntry, maxEntryBytes: number, maxExpandedBatchBytes: number, expandedBytes = 0, ratioLimit?: EntryRatioLimit): Promise<Buffer | ArchiveDecision> {
   const chunks: Buffer[] = []; let total = 0; const stream = entry.stream();
   try {
     for await (const chunk of stream) {
       total += chunk.byteLength;
-      if (total > maxEntryBytes) { if ("destroy" in stream) (stream as AsyncIterable<Uint8Array> & { destroy?: () => void }).destroy?.(); return review(entry.path, "entry_size"); }
-      if (expandedBytes + total > maxExpandedBatchBytes) { if ("destroy" in stream) (stream as AsyncIterable<Uint8Array> & { destroy?: () => void }).destroy?.(); return review(entry.path, "expanded_size"); }
+      if (total > maxEntryBytes) { destroyStream(stream); return review(entry.path, "entry_size"); }
+      if (exceedsRatioLimit(total, ratioLimit)) { destroyStream(stream); return review(entry.path, "compression_ratio"); }
+      if (expandedBytes + total > maxExpandedBatchBytes) { destroyStream(stream); return review(entry.path, "expanded_size"); }
       chunks.push(Buffer.from(chunk));
     }
     return Buffer.concat(chunks, total);
@@ -85,26 +98,39 @@ export async function discoverZip(input: DiscoverZipInput): Promise<ArchiveDisco
   const cancel = createThrottledCancelCheck(input.isCanceled);
   if (files.length > 0 && await cancel.isCanceled()) return { children, reviews, canceled: true };
   let wholeBudget: number | undefined;
+  let wholeExists = false;
   let budget: ReturnType<typeof createChunkedBudgetReserver> | undefined;
   if (input.reserve && files.length > 0) {
     const totalPlannedBytes = files.reduce((sum, file) => sum + file.uncompressedSize, 0);
     const whole = await input.reserve(`${input.archiveItemId}:archive`, totalPlannedBytes);
-    if (whole.kind === "exceeded") budget = createChunkedBudgetReserver({ itemId: input.archiveItemId, maxBytes: input.limits.maxExpandedBatchBytes, reserve: input.reserve });
-    else wholeBudget = whole.reservationBytes + whole.remainingBytes;
+    if (whole.kind === "exceeded") budget = createChunkedBudgetReserver({ itemId: input.archiveItemId, maxBytes: input.limits.maxExpandedBatchBytes, reserve: input.reserve, reconcile: input.reconcile });
+    else { wholeBudget = whole.reservationBytes + whole.remainingBytes; wholeExists = whole.kind === "exists"; }
   }
   let expandedBytes = 0;
   for (const file of files) {
     if (await cancel.isCanceled()) return { children, reviews, canceled: true };
-    let extractionBudget = wholeBudget ?? input.limits.maxExpandedBatchBytes;
+    const planned = hasUntrustedEntrySize(file) ? 0 : file.uncompressedSize;
+    let extractionBudget = (wholeExists && planned === 0) ? input.limits.maxExpandedBatchBytes : (wholeBudget ?? input.limits.maxExpandedBatchBytes);
     if (budget) {
-      const reservation = await budget.reserve(file.path, file.uncompressedSize);
+      const reservation = await budget.reserve(file.path, planned);
       if (reservation.kind === "exceeded") { reviews.push(context(review(file.path, "expanded_size"))); continue; }
-      extractionBudget = reservation.remainingBytes + reservation.reservationBytes;
+      extractionBudget = (planned === 0 && reservation.kind === "exists")
+        ? input.limits.maxExpandedBatchBytes
+        : Math.min(input.limits.maxExpandedBatchBytes, expandedBytes + reservation.remainingBytes + reservation.reservationBytes);
     }
-    const extracted = await extractEntryBounded(file, input.limits.maxEntryBytes, extractionBudget, budget ? 0 : expandedBytes);
+    const extracted = await extractEntryBounded(file, input.limits.maxEntryBytes, extractionBudget, expandedBytes, {
+      maxCompressionRatio: input.limits.maxCompressionRatio, compressedBytes: file.compressedSize, archiveByteSize: input.bytes.byteLength, cumulativeExtractedBytes: expandedBytes,
+    });
     if (!Buffer.isBuffer(extracted)) { reviews.push(context(extracted)); continue; }
     const bytes = extracted;
-    budget?.reconcileActual(file.uncompressedSize, bytes.byteLength);
+    if (budget) {
+      const committed = await budget.commitActual(file.path, planned, bytes.byteLength);
+      if (committed.kind === "exceeded") { reviews.push(context(review(file.path, "expanded_size"))); continue; }
+    } else if (input.reserve && bytes.byteLength > file.uncompressedSize) {
+      const extra = await (input.reconcile ?? input.reserve)(`${input.archiveItemId}:actual:${file.path}`, bytes.byteLength - file.uncompressedSize);
+      if (extra.kind === "exceeded") { reviews.push(context(review(file.path, "expanded_size"))); continue; }
+      wholeBudget = Math.min(wholeBudget ?? input.limits.maxExpandedBatchBytes, expandedBytes + bytes.byteLength + extra.remainingBytes);
+    }
     expandedBytes += bytes.byteLength;
     const safePath = allowed.get(file.path)!.normalizedPath!;
     const lineage = [...input.archiveLineage, { archiveItemId: input.archiveItemId, entryPath: file.path }];
