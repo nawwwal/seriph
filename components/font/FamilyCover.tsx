@@ -67,6 +67,7 @@ function FamilyCover({
         styleCount={styleCount}
         isVariable={isVariable}
         classification={family.classification}
+        inView={inView}
         normalizeFont={inView}
       />
       {footer}

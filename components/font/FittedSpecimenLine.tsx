@@ -1,14 +1,20 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { calculateSpecimenScale } from './specimenInkMetrics';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { subscribeToFontFamilyLoad } from './fontLoadRegistry';
+import {
+  calculateSpecimenScale,
+  invalidateSpecimenInkDensityForFamily,
+} from './specimenInkMetrics';
 
 interface FittedSpecimenLineProps {
   allowGrowth?: boolean;
   children: string;
   className: string;
+  fontFamily?: string;
   frameClassName: string;
   hiddenFromScreenReaders?: boolean;
+  inView?: boolean;
   minFill?: number;
   onScaleChange?: (scale: number) => void;
   preferredScale?: number;
@@ -20,8 +26,10 @@ export default function FittedSpecimenLine({
   allowGrowth = false,
   children,
   className,
+  fontFamily,
   frameClassName,
   hiddenFromScreenReaders = false,
+  inView = true,
   minFill = 0,
   onScaleChange,
   preferredScale = 1,
@@ -29,49 +37,67 @@ export default function FittedSpecimenLine({
 }: FittedSpecimenLineProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
+  const frameIdRef = useRef(0);
+  const onScaleChangeRef = useRef(onScaleChange);
+  const fitParamsRef = useRef({ allowGrowth, children, minFill, preferredScale, targetFill });
   const [scale, setScale] = useState(1);
 
-  useEffect(() => {
-    let frameId = 0;
-    const fit = () => {
-      cancelAnimationFrame(frameId);
-      frameId = requestAnimationFrame(() => {
-        const frame = frameRef.current;
-        const text = textRef.current;
-        if (!frame || !text || text.offsetWidth === 0) return;
-        const nextScale = calculateSpecimenScale({
-          allowGrowth,
-          frame,
-          minFill,
-          preferredScale,
-          targetFill,
-          text: children,
-          textElement: text,
-        });
-        setScale((current) => Math.abs(current - nextScale) < 0.002 ? current : nextScale);
-        onScaleChange?.(nextScale);
+  const scheduleFit = useCallback(() => {
+    cancelAnimationFrame(frameIdRef.current);
+    frameIdRef.current = requestAnimationFrame(() => {
+      const frame = frameRef.current;
+      const text = textRef.current;
+      if (!frame || !text || text.offsetWidth === 0) return;
+      const params = fitParamsRef.current;
+      const nextScale = calculateSpecimenScale({
+        allowGrowth: params.allowGrowth,
+        frame,
+        minFill: params.minFill,
+        preferredScale: params.preferredScale,
+        targetFill: params.targetFill,
+        text: params.children,
+        textElement: text,
       });
-    };
-    const observer = new ResizeObserver(fit);
-    if (frameRef.current) observer.observe(frameRef.current);
-    if (textRef.current) observer.observe(textRef.current);
-    document.fonts.addEventListener('loadingdone', fit);
-    void document.fonts.ready.then(fit);
-    fit();
+      setScale((current) => (Math.abs(current - nextScale) < 0.002 ? current : nextScale));
+      onScaleChangeRef.current?.(nextScale);
+    });
+  }, []);
+
+  useEffect(() => {
+    onScaleChangeRef.current = onScaleChange;
+  }, [onScaleChange]);
+
+  useEffect(() => {
+    fitParamsRef.current = { allowGrowth, children, minFill, preferredScale, targetFill };
+    if (inView) scheduleFit();
+  }, [allowGrowth, children, inView, minFill, preferredScale, scheduleFit, targetFill]);
+
+  useEffect(() => {
+    if (!inView) return;
+    let disposed = false;
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleFit) : null;
+    if (observer && frameRef.current) observer.observe(frameRef.current);
+    if (observer && textRef.current) observer.observe(textRef.current);
+
+    let unsubscribe = () => {};
+    if (fontFamily) {
+      unsubscribe = subscribeToFontFamilyLoad(fontFamily, () => {
+        invalidateSpecimenInkDensityForFamily(fontFamily);
+        scheduleFit();
+      });
+    } else if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!disposed) scheduleFit();
+      });
+    }
 
     return () => {
-      cancelAnimationFrame(frameId);
-      observer.disconnect();
-      document.fonts.removeEventListener('loadingdone', fit);
+      disposed = true;
+      cancelAnimationFrame(frameIdRef.current);
+      observer?.disconnect();
+      unsubscribe();
     };
-  }, [
-    allowGrowth,
-    children,
-    minFill,
-    onScaleChange,
-    preferredScale,
-    targetFill,
-  ]);
+  }, [fontFamily, inView, scheduleFit]);
 
   return (
     <div
