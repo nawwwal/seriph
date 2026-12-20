@@ -1,6 +1,6 @@
 import type { Font as FontVariant, FontFamily } from '@/models/font.models';
 import { isItalicFace } from '@/components/font/typePlaygroundState';
-import { escapeCssString, fontFormatFromUrl, quoteCssFontFamily } from '@/lib/utils/cssFont';
+import type { AuthenticatedFontDescriptor } from '@/lib/fonts/authenticatedFontLoader';
 
 function weightRangeFor(variant: FontVariant): string {
   const weight = variant.weight || 400;
@@ -20,17 +20,6 @@ function fontStylesFor(variant: FontVariant): Array<'normal' | 'italic'> {
   return [isItalicFace(variant) ? 'italic' : 'normal'];
 }
 
-function buildFontFaceRule(familyName: string, variant: FontVariant, src: string, fontStyle: 'normal' | 'italic'): string {
-  const format = fontFormatFromUrl(src, String(variant.format || ''));
-  return `@font-face {
-    font-family: ${quoteCssFontFamily(familyName)};
-    src: url('${escapeCssString(src)}') format('${escapeCssString(format)}');
-    font-weight: ${weightRangeFor(variant)};
-    font-style: ${fontStyle};
-    font-display: swap;
-  }`;
-}
-
 function pickRepresentativeFace(fonts: FontVariant[]): FontVariant[] {
   if (fonts.length <= 1) return fonts;
   const variable = fonts.find((font) => font.isVariable);
@@ -38,19 +27,23 @@ function pickRepresentativeFace(fonts: FontVariant[]): FontVariant[] {
   return [fonts.reduce((a, b) => ((b.weight || 0) > (a.weight || 0) ? b : a))];
 }
 
-export function buildFamilyFontFaceRules(family: FontFamily, representativeOnly: boolean): string {
-  const rules: string[] = [];
+export function buildFamilyFontFaceDescriptors(
+  family: FontFamily,
+  representativeOnly: boolean,
+): AuthenticatedFontDescriptor[] {
+  const descriptors: AuthenticatedFontDescriptor[] = [];
   const seen = new Set<string>();
   const faces = representativeOnly ? pickRepresentativeFace(family.fonts) : family.fonts;
   for (const face of faces) {
-    const src = typeof face.metadata?.cdnUrl === 'string' && face.metadata.cdnUrl ? face.metadata.cdnUrl : null;
-    if (!src) continue;
-    for (const fontStyle of fontStylesFor(face)) {
-      const key = `${face.id}::${src}::${fontStyle}`;
+    const url = typeof face.metadata?.cdnUrl === 'string' && face.metadata.cdnUrl ? face.metadata.cdnUrl : null;
+    if (!url) continue;
+    const weight = weightRangeFor(face);
+    for (const style of fontStylesFor(face)) {
+      const key = `${face.id}::${url}::${style}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      rules.push(buildFontFaceRule(family.name, face, src, fontStyle));
+      descriptors.push({ family: family.name, url, weight, style });
     }
   }
-  return rules.join('\n\n');
+  return descriptors;
 }

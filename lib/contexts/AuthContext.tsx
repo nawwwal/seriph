@@ -15,6 +15,7 @@ import { clearFamilyCacheForUser } from '@/lib/cache/familyCache';
 import { clearFamilyPreviewCacheForUser } from '@/lib/cache/familyPreviewCache';
 import { clearSearchIndexCache } from '@/lib/search/searchIndexCache';
 import { clearShelfFamilyCache } from '@/lib/shelf/familyPageCache';
+import { clearAuthenticatedFontCache } from '@/lib/fonts/authenticatedFontLoader';
 
 type AuthContextValue = {
   user: User | null;
@@ -58,6 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearFamilyPreviewCacheForUser(user.uid);
       clearSearchIndexCache(user.uid);
       clearShelfFamilyCache(user.uid);
+      clearAuthenticatedFontCache();
       try {
         await clearAccountSnapshots({ accountId: user.uid });
       } catch (error) {
@@ -80,6 +82,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useOptionalAuth(): AuthContextValue | undefined {
+  return use(AuthContext);
 }
 
 export function useAuth(): AuthContextValue {

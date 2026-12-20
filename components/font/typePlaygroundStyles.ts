@@ -1,5 +1,4 @@
 import type { Font } from '@/models/font.models';
-import { escapeCssString, fontFormatFromUrl } from '@/lib/utils/cssFont';
 import { isItalicFace } from './typePlaygroundState';
 
 export interface PlaygroundFaceOption {
@@ -10,7 +9,9 @@ export interface PlaygroundFaceOption {
 
 export interface PlaygroundFaceRegistration {
   cssFamily: string;
-  rule: string;
+  url: string;
+  weight: string;
+  style: 'normal' | 'italic';
   styleId: string;
 }
 
@@ -60,11 +61,15 @@ export function buildPlaygroundFaceRegistration(
   familyName: string,
   font: Font
 ): PlaygroundFaceRegistration | null {
-  const src = typeof font.metadata.cdnUrl === 'string' ? font.metadata.cdnUrl : undefined;
-  if (!src) return null;
+  const url = typeof font.metadata.cdnUrl === 'string' ? font.metadata.cdnUrl : undefined;
+  if (!url) return null;
   const safeName = `${familyName}_${font.id}`.replace(/[^a-z0-9_-]+/gi, '_');
   const cssFamily = `SeriphPlayground_${safeName}`;
-  const format = fontFormatFromUrl(src, font.format);
-  const rule = `@font-face { font-family: '${escapeCssString(cssFamily)}'; src: url('${escapeCssString(src)}') format('${escapeCssString(format)}'); font-weight: ${font.weight || 400}; font-style: ${isItalicFace(font) ? 'italic' : 'normal'}; font-display: swap; }`;
-  return { cssFamily, rule, styleId: `seriph-playground-face-${safeName}` };
+  return {
+    cssFamily,
+    url,
+    weight: String(font.weight || 400),
+    style: isItalicFace(font) ? 'italic' : 'normal',
+    styleId: `seriph-playground-face-${safeName}`,
+  };
 }

@@ -18,6 +18,7 @@ export interface FontFaceSetLike {
 
 export interface FontLoadRegistry {
   subscribe: (family: string, listener: FontLoadListener) => () => void;
+  notifyLoaded: (family: string) => void;
 }
 
 /** Normalize a CSS/FontFace family name for case- and quote-insensitive matching. */
@@ -111,7 +112,15 @@ export function createFontLoadRegistry(fontSet: FontFaceSetLike | null | undefin
     };
   };
 
-  return { subscribe };
+  const notifyLoaded = (family: string) => {
+    const key = normalizeFontFamilyName(family);
+    if (!key) return;
+    const listeners = listenersByFamily.get(key);
+    if (!listeners) return;
+    for (const listener of [...listeners]) listener();
+  };
+
+  return { subscribe, notifyLoaded };
 }
 
 let defaultRegistry: FontLoadRegistry | null = null;
@@ -123,4 +132,9 @@ export function subscribeToFontFamilyLoad(family: string, listener: FontLoadList
     defaultRegistry = createFontLoadRegistry(document.fonts as unknown as FontFaceSetLike);
   }
   return defaultRegistry.subscribe(family, listener);
+}
+
+/** Notify subscribers that a FontFace for a family was programmatically added to document.fonts. */
+export function notifyFontFamilyLoaded(family: string): void {
+  defaultRegistry?.notifyLoaded(family);
 }

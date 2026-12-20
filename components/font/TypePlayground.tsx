@@ -49,7 +49,6 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
 
   return (
     <div id="type-playground" ref={testerRef} className="mt-8 scroll-mt-4">
-      {pg.fixedRegistration && <style id={pg.fixedRegistration.styleId}>{pg.fixedRegistration.rule}</style>}
       <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
         <TypePlaygroundStyleSelect fonts={fonts} value={selectedFace.id} onChange={pg.selectFace} />
         <div className="ml-auto">
