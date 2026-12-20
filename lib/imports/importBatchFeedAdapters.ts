@@ -1,8 +1,7 @@
 import type { User } from 'firebase/auth';
-import { collection, limit, onSnapshot, orderBy, query, Timestamp, where } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
+import { getFirestoreDb } from '@/lib/firebase/config';
 import { IMPORT_BATCH_OUTCOMES } from '@/lib/imports/mapImportBatch';
-import type { BatchFeedApi, BatchFeedListener, BatchFeedRows } from '@/lib/imports/importBatchFeedController';
+import type { BatchFeedApi, BatchFeedListener, BatchFeedRows, Unsubscribe } from '@/lib/imports/importBatchFeedController';
 
 export const LIVE_PAGE_SIZE = 100;
 export const HISTORY_WINDOW = 30 * 24 * 60 * 60 * 1_000;
@@ -14,11 +13,37 @@ export function createBatchFeedQuerySpec(now = Date.now()) {
 
 const firestoreRows = (rows: BatchFeedRows) => (snapshot: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) => rows(snapshot.docs.map((doc) => ({ ...doc.data(), batchId: doc.id })));
 
+function subscribeAsync(setup: () => Promise<Unsubscribe>, onError: (error: unknown) => void): Unsubscribe {
+  let disposed = false;
+  let stop: Unsubscribe | null = null;
+  void setup().then(
+    (unsub) => { if (disposed) unsub(); else stop = unsub; },
+    (error) => { if (!disposed) onError(error); },
+  );
+  return () => { disposed = true; stop?.(); stop = null; };
+}
+
 export function createFirestoreBatchFeedListener(uid: string): BatchFeedListener {
-  const root = collection(db, 'users', uid, 'importBatches'); const spec = createBatchFeedQuerySpec();
-  const active = query(root, where('outcome', '==', 'active'), orderBy('updatedAt', 'desc'), limit(spec.active.limit));
-  const terminal = query(root, where('outcome', 'in', spec.terminal.outcomes), where('updatedAt', '>=', Timestamp.fromMillis(spec.terminal.since)), orderBy('updatedAt', 'desc'), limit(spec.terminal.limit));
-  return { subscribeActive(rows, error) { return onSnapshot(active, firestoreRows(rows), error); }, subscribeTerminal(rows, error) { return onSnapshot(terminal, firestoreRows(rows), error); } };
+  const spec = createBatchFeedQuerySpec();
+  const loadFirestore = () => Promise.all([getFirestoreDb(), import('firebase/firestore')]);
+  return {
+    subscribeActive(rows, error) {
+      return subscribeAsync(async () => {
+        const [db, { collection, limit, onSnapshot, orderBy, query, where }] = await loadFirestore();
+        const root = collection(db, 'users', uid, 'importBatches');
+        const active = query(root, where('outcome', '==', 'active'), orderBy('updatedAt', 'desc'), limit(spec.active.limit));
+        return onSnapshot(active, firestoreRows(rows), error);
+      }, error);
+    },
+    subscribeTerminal(rows, error) {
+      return subscribeAsync(async () => {
+        const [db, { collection, limit, onSnapshot, orderBy, query, Timestamp, where }] = await loadFirestore();
+        const root = collection(db, 'users', uid, 'importBatches');
+        const terminal = query(root, where('outcome', 'in', spec.terminal.outcomes), where('updatedAt', '>=', Timestamp.fromMillis(spec.terminal.since)), orderBy('updatedAt', 'desc'), limit(spec.terminal.limit));
+        return onSnapshot(terminal, firestoreRows(rows), error);
+      }, error);
+    },
+  };
 }
 
 export function createImportBatchApi(user: Pick<User, 'getIdToken'>): BatchFeedApi {

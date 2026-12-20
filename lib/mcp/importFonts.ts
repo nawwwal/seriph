@@ -1,7 +1,5 @@
-import { ref, uploadBytesResumable } from 'firebase/storage';
-import { storage } from '@/lib/firebase/config';
+import { getFirebaseStorage } from '@/lib/firebase/config';
 import { importBatchApi } from '@/lib/imports/importBatchApi';
-import { runDurableUpload } from '@/lib/hooks/useDurableBatchUpload';
 import type { WebMcpTool } from '@/lib/webmcp/modelContext';
 
 const ALLOWED = /\.(ttf|otf|woff2?|zip)$/i;
@@ -41,7 +39,12 @@ export function importFontsTool(getIdToken: () => Promise<string>): WebMcpTool {
       const urls = Array.isArray(input.urls) ? input.urls.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : [];
       if (!urls.length) throw new Error('urls required');
       const files = await Promise.all(urls.slice(0, 8).map(fileFromUrl));
-      const token = await getIdToken();
+      const [token, storage, { ref, uploadBytesResumable }, { runDurableUpload }] = await Promise.all([
+        getIdToken(),
+        getFirebaseStorage(),
+        import('firebase/storage'),
+        import('@/lib/imports/durableUploadRunner'),
+      ]);
       const api = importBatchApi(token);
       const sources = files.map((file) => ({ file, relativePath: file.name, sourceId: crypto.randomUUID() }));
       const result = await runDurableUpload(sources, {

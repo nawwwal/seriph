@@ -1,4 +1,3 @@
-import { Timestamp } from 'firebase/firestore';
 import type { Font, FontFamily } from '@/models/font.models';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -6,7 +5,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function toIso(value: unknown): string {
-  if (value instanceof Timestamp) return value.toDate().toISOString();
   if (typeof (value as { toDate?: unknown } | null)?.toDate === 'function') {
     return ((value as { toDate: () => Date }).toDate()).toISOString();
   }

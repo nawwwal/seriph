@@ -1,19 +1,8 @@
-import { db } from '@/lib/firebase/config';
-import { collection, doc, getDoc, getDocs, query, where, Timestamp } from 'firebase/firestore';
+import { getFirestoreDb } from '@/lib/firebase/config';
 import type { FontFamily } from '@/models/font.models';
 import { adaptFamilyDoc, isCatalogAliasDoc, isCatalogDoc, mergedInto } from './catalogAdapter';
 
 const FAMILIES_COLLECTION = 'fontfamilies';
-
-function tsToIso(value: unknown): string | null {
-  if (!value) return null;
-  if (value instanceof Timestamp) return value.toDate().toISOString();
-  if (typeof (value as { toDate?: unknown }).toDate === 'function') {
-    return ((value as { toDate: () => Date }).toDate()).toISOString();
-  }
-  if (typeof value === 'string') return value;
-  return null;
-}
 
 function errorInfo(error: unknown): { code?: string; message: string } {
   if (error instanceof Error) return { message: error.message };
@@ -33,6 +22,10 @@ export async function getAllFontFamilies(ownerId?: string): Promise<{
   errorMessage?: string;
 }> {
   try {
+    const [db, { collection, getDocs, query, where }] = await Promise.all([
+      getFirestoreDb(),
+      import('firebase/firestore'),
+    ]);
     const col = collection(db, FAMILIES_COLLECTION);
     const qy = ownerId ? query(col, where('ownerId', '==', ownerId)) : query(col);
     const snap = await getDocs(qy);
@@ -54,6 +47,10 @@ export async function getAllFontFamilies(ownerId?: string): Promise<{
 export async function getFontFamilyById(familyId: string): Promise<FontFamily | null> {
   if (!familyId) return null;
   try {
+    const [db, { doc, getDoc }] = await Promise.all([
+      getFirestoreDb(),
+      import('firebase/firestore'),
+    ]);
     const snap = await getDoc(doc(db, FAMILIES_COLLECTION, familyId));
     if (!snap.exists()) return null;
     const data = snap.data();

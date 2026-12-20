@@ -1,6 +1,6 @@
-import { ref, uploadBytesResumable, type UploadTask } from 'firebase/storage';
+import type { UploadTask } from 'firebase/storage';
 import { v4 as uuid } from 'uuid';
-import { storage } from '@/lib/firebase/config';
+import { getFirebaseStorage } from '@/lib/firebase/config';
 import type { DurableUploadResult, FastIngestFailure, FastIngestFamilyResult } from '@/models/import-batch.models';
 import type { WalkedFile } from '@/utils/walkDirectoryEntries';
 import { fastIngestUrl } from './fastIngestEndpoint';
@@ -43,6 +43,10 @@ export async function runFastIngestUpload(opts: {
   });
 
   try {
+    const [storage, { ref, uploadBytesResumable }] = await Promise.all([
+      getFirebaseStorage(),
+      import('firebase/storage'),
+    ]);
     await pooled(items, 8, (item) => new Promise<void>((resolve, reject) => {
       if (opts.isCancelled()) {
         reject(new Error('Upload canceled'));

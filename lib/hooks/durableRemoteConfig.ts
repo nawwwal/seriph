@@ -1,5 +1,5 @@
 import { fetchAndActivate, getRemoteConfig, getValue, isSupported, setCustomSignals } from 'firebase/remote-config';
-import { app } from '@/lib/firebase/config';
+import { app } from '@/lib/firebase/app';
 
 type RemoteConfigDeps = { isSupported: () => Promise<boolean>; get: () => any; signal: (config: any, values: Record<string, string>) => Promise<void>; activate: (config: any) => Promise<unknown>; value: (config: any) => { asBoolean: () => boolean }; };
 export const DURABLE_IMPORT_DEFAULT = true;

@@ -1,4 +1,4 @@
-import { app } from '@/lib/firebase/config';
+import { app } from '@/lib/firebase/app';
 
 let initialization: Promise<void> | undefined;
 
