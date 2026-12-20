@@ -1,46 +1,35 @@
 'use client';
 
-import { createContext, use, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAuth } from '@/lib/contexts/AuthContext';
-import { clearFamilyDetailNegativeCacheForUser } from '@/lib/cache/familyDetailClient';
-import { useImportBatchChildren } from '@/lib/hooks/useImportBatchChildren';
-import { useImportBatchFeed } from '@/lib/hooks/useImportBatchFeed';
-import { useDurableUploadRunner } from '@/lib/imports/durableUploadRunner';
-import type { ImportBatchChildren, ImportBatchSummary } from '@/lib/imports/mapImportBatch';
-import type { DurableUploadResult, RecoverySession } from '@/models/import-batch.models';
+import { clearFamilyDetailNegativeCacheForUser } from '@/lib/cache/familyDetailNegativeCache';
+import {
+  EMPTY_CHILDREN,
+  EMPTY_SNAPSHOT,
+  hasSavedRecoverySession,
+  type UploadContextActions,
+  type UploadContextMeta,
+  type UploadContextState,
+  type UploadContextValue,
+  type UploadRuntimeHandles,
+  type UploadRuntimeSnapshot,
+  type UploadSourcePreview,
+} from '@/lib/contexts/uploadContextTypes';
+import type { ImportBatchChildren } from '@/lib/imports/mapImportBatch';
+import type { DurableUploadResult } from '@/models/import-batch.models';
 import type { WalkedFile } from '@/utils/walkDirectoryEntries';
 
-export interface UploadSourcePreview { sourceId: string; name: string; }
-export interface UploadContextState {
-  batches: ImportBatchSummary[];
-  childrenByBatch: Record<string, ImportBatchChildren>;
-  notice: string | null;
-  isImportOpen: boolean;
-  isClientUploading: boolean;
-  sourceProgress: Record<string, number>;
-  sourcePreviews: UploadSourcePreview[];
-  recovery: RecoverySession | null;
-}
-export interface UploadContextActions {
-  setNotice: (notice: string | null) => void;
-  openImport: () => void;
-  closeImport: () => void;
-  upload: (files: WalkedFile[]) => Promise<DurableUploadResult>;
-  registerClientUpload: (cancel: () => void) => () => void;
-  cancelClientUpload: () => void;
-  setSourceProgress: (sourceId: string, percent: number | null) => void;
-  setSourcePreviews: (previews: UploadSourcePreview[]) => void;
-  loadChildren: (batchId: string) => Promise<ImportBatchChildren>;
-  refreshChildren: (batchId: string) => Promise<ImportBatchChildren>;
-  collapseChildren: (batchId: string) => void;
-  onCompleted: (cb: () => void) => () => void;
-}
-export interface UploadContextMeta { uploadEnabled: boolean; }
-export interface UploadContextValue {
-  state: UploadContextState;
-  actions: UploadContextActions;
-  meta: UploadContextMeta;
-}
+export type {
+  UploadSourcePreview,
+  UploadContextState,
+  UploadContextActions,
+  UploadContextMeta,
+  UploadContextValue,
+} from '@/lib/contexts/uploadContextTypes';
+
+const UploadRuntimeBridge = dynamic(() => import('./UploadRuntimeBridge'), { ssr: false });
+const subscribeNoop = () => () => {};
 
 const UploadStateContext = createContext<UploadContextState | undefined>(undefined);
 const UploadActionsContext = createContext<UploadContextActions | undefined>(undefined);
@@ -48,73 +37,124 @@ const UploadMetaContext = createContext<UploadContextMeta | undefined>(undefined
 
 export function UploadProvider({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
+  const uid = user?.uid ?? '';
+  const canReadIngests = !isLoading && Boolean(uid);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [isClientUploading, setIsClientUploading] = useState(false);
-  const clientCancel = useRef<(() => void) | null>(null);
   const [sourceProgress, setSourceProgressState] = useState<Record<string, number>>({});
   const [sourcePreviews, setSourcePreviews] = useState<UploadSourcePreview[]>([]);
+  const [runtimeOwnerId, setRuntimeOwnerId] = useState('');
+  const [runtimeState, setRuntimeState] = useState<{ ownerId: string; snapshot: UploadRuntimeSnapshot }>({ ownerId: '', snapshot: EMPTY_SNAPSHOT });
+  const clientCancel = useRef<(() => void) | null>(null);
   const completedCbs = useRef(new Set<() => void>());
-  const canReadIngests = !isLoading && Boolean(user?.uid);
-  const notifyCompleted = useCallback(() => { if (user?.uid) clearFamilyDetailNegativeCacheForUser(user.uid); completedCbs.current.forEach((cb) => cb()); }, [user]);
-  const feed = useImportBatchFeed({ user, isAuthLoading: isLoading, onCompletion: notifyCompleted });
-  const childStatus = useImportBatchChildren({ user, isAuthLoading: isLoading });
-  const setSourceProgress = useCallback((sourceId: string, percent: number | null) => {
-    setSourceProgressState((prev) => { if (percent === null) { if (!(sourceId in prev)) return prev; const next = { ...prev }; delete next[sourceId]; return next; } return { ...prev, [sourceId]: Math.max(0, Math.min(100, percent)) }; });
+  const handlesRef = useRef<{ ownerId: string; handles: UploadRuntimeHandles } | null>(null);
+  const waitersRef = useRef<Array<{ ownerId: string; resolve: (handles: UploadRuntimeHandles) => void; reject: (error: Error) => void }>>([]);
+
+  const hasRecovery = useSyncExternalStore(subscribeNoop, () => hasSavedRecoverySession(uid), () => false);
+  const shouldMountRuntime = canReadIngests && (runtimeOwnerId === uid || hasRecovery);
+
+  useEffect(() => {
+    const activeUid = canReadIngests ? uid : '';
+    if (handlesRef.current && handlesRef.current.ownerId !== activeUid) handlesRef.current = null;
+    if (waitersRef.current.length === 0) return;
+    const remaining: typeof waitersRef.current = [];
+    for (const waiter of waitersRef.current) {
+      if (waiter.ownerId === activeUid) remaining.push(waiter);
+      else waiter.reject(new Error('Durable upload is unavailable'));
+    }
+    waitersRef.current = remaining;
+  }, [canReadIngests, uid]);
+
+  useEffect(() => () => {
+    for (const waiter of waitersRef.current) waiter.reject(new Error('UploadProvider unmounted'));
+    waitersRef.current = [];
   }, []);
+
+  const notifyCompleted = useCallback(() => {
+    if (uid) clearFamilyDetailNegativeCacheForUser(uid);
+    completedCbs.current.forEach((cb) => cb());
+  }, [uid]);
+
+  const setSourceProgress = useCallback((sourceId: string, percent: number | null) => {
+    setSourceProgressState((prev) => {
+      if (percent === null) { if (!(sourceId in prev)) return prev; const next = { ...prev }; delete next[sourceId]; return next; }
+      return { ...prev, [sourceId]: Math.max(0, Math.min(100, percent)) };
+    });
+  }, []);
+
   const onCompleted = useCallback((cb: () => void) => { completedCbs.current.add(cb); return () => { completedCbs.current.delete(cb); }; }, []);
   const registerClientUpload = useCallback((cancel: () => void) => {
     clientCancel.current = cancel; setIsClientUploading(true);
     return () => { if (clientCancel.current !== cancel) return; clientCancel.current = null; setIsClientUploading(false); };
   }, []);
-  const runner = useDurableUploadRunner({ user, setNotice, registerClientUpload, setSourceProgress, setSourcePreviews, onFastCompleted: notifyCompleted });
-  const cancelClientUpload = useCallback(() => { runner.cancel(); clientCancel.current?.(); }, [runner]);
-  const openImport = useCallback(() => setIsImportOpen(true), []);
+
+  const onRuntimeStateChange = useCallback((ownerId: string, snapshot: UploadRuntimeSnapshot) => { setRuntimeState({ ownerId, snapshot }); }, []);
+  const onRuntimeHandlesChange = useCallback((ownerId: string, handles: UploadRuntimeHandles | null) => {
+    if (!handles) { if (handlesRef.current?.ownerId === ownerId) handlesRef.current = null; return; }
+    handlesRef.current = { ownerId, handles };
+    const remaining: typeof waitersRef.current = [];
+    for (const waiter of waitersRef.current) {
+      if (waiter.ownerId === ownerId) waiter.resolve(handles);
+      else remaining.push(waiter);
+    }
+    waitersRef.current = remaining;
+  }, []);
+
+  const waitForRuntime = useCallback((): Promise<UploadRuntimeHandles> => {
+    if (!canReadIngests || !uid) return Promise.reject(new Error('Durable upload is unavailable'));
+    if (handlesRef.current?.ownerId === uid) return Promise.resolve(handlesRef.current.handles);
+    setRuntimeOwnerId(uid);
+    return new Promise((resolve, reject) => { waitersRef.current.push({ ownerId: uid, resolve, reject }); });
+  }, [canReadIngests, uid]);
+
+  const upload = useCallback(async (files: WalkedFile[]): Promise<DurableUploadResult> => {
+    if (!canReadIngests || !uid || files.length === 0) return { ok: false, phase: 'setup', mutationStarted: false, error: new Error('Durable upload is unavailable') };
+    try { return await (await waitForRuntime()).upload(files); }
+    catch (error) { return { ok: false, phase: 'setup', mutationStarted: false, error }; }
+  }, [canReadIngests, uid, waitForRuntime]);
+
+  const loadChildren = useCallback(async (batchId: string): Promise<ImportBatchChildren> => (!canReadIngests || !uid ? EMPTY_CHILDREN : (await waitForRuntime()).loadChildren(batchId)), [canReadIngests, uid, waitForRuntime]);
+  const refreshChildren = useCallback(async (batchId: string): Promise<ImportBatchChildren> => (!canReadIngests || !uid ? EMPTY_CHILDREN : (await waitForRuntime()).refreshChildren(batchId)), [canReadIngests, uid, waitForRuntime]);
+  const collapseChildren = useCallback((batchId: string) => { if (handlesRef.current?.ownerId === uid) handlesRef.current.handles.collapseChildren(batchId); }, [uid]);
+  const cancelClientUpload = useCallback(() => { if (handlesRef.current?.ownerId === uid) handlesRef.current.handles.cancel(); clientCancel.current?.(); }, [uid]);
+  const openImport = useCallback(() => { setIsImportOpen(true); if (canReadIngests && uid) setRuntimeOwnerId(uid); }, [canReadIngests, uid]);
   const closeImport = useCallback(() => setIsImportOpen(false), []);
 
+  const activeRuntime = canReadIngests && runtimeState.ownerId === uid ? runtimeState.snapshot : EMPTY_SNAPSHOT;
   const state = useMemo<UploadContextState>(() => ({
-    batches: canReadIngests ? feed.batches : [],
-    childrenByBatch: childStatus.children,
-    notice,
-    isImportOpen,
-    isClientUploading: isClientUploading || runner.isUploading,
-    sourceProgress,
-    sourcePreviews,
-    recovery: runner.recovery,
-  }), [canReadIngests, feed.batches, childStatus.children, notice, isImportOpen, isClientUploading, runner.isUploading, runner.recovery, sourceProgress, sourcePreviews]);
+    batches: canReadIngests ? activeRuntime.batches : [],
+    childrenByBatch: canReadIngests ? activeRuntime.childrenByBatch : {},
+    notice, isImportOpen, isClientUploading: isClientUploading || activeRuntime.isUploading,
+    sourceProgress, sourcePreviews, recovery: canReadIngests ? activeRuntime.recovery : null,
+  }), [activeRuntime, canReadIngests, isClientUploading, isImportOpen, notice, sourcePreviews, sourceProgress]);
 
   const actions = useMemo<UploadContextActions>(() => ({
-    setNotice, openImport, closeImport, upload: runner.upload, registerClientUpload, cancelClientUpload,
-    setSourceProgress, setSourcePreviews, loadChildren: childStatus.loadChildren, refreshChildren: childStatus.refreshChildren,
-    collapseChildren: childStatus.collapse, onCompleted,
-  }), [runner.upload, registerClientUpload, cancelClientUpload, setSourceProgress, childStatus.loadChildren, childStatus.refreshChildren, childStatus.collapse, onCompleted, openImport, closeImport]);
+    setNotice, openImport, closeImport, upload, registerClientUpload, cancelClientUpload,
+    setSourceProgress, setSourcePreviews, loadChildren, refreshChildren, collapseChildren, onCompleted,
+  }), [cancelClientUpload, closeImport, collapseChildren, loadChildren, onCompleted, openImport, refreshChildren, registerClientUpload, setSourceProgress, upload]);
 
-  const meta = useMemo<UploadContextMeta>(() => ({ uploadEnabled: runner.enabled }), [runner.enabled]);
+  const meta = useMemo<UploadContextMeta>(() => ({ uploadEnabled: canReadIngests && activeRuntime.uploadEnabled }), [activeRuntime.uploadEnabled, canReadIngests]);
 
   return (
     <UploadActionsContext.Provider value={actions}>
       <UploadMetaContext.Provider value={meta}>
-        <UploadStateContext.Provider value={state}>{children}</UploadStateContext.Provider>
+        <UploadStateContext.Provider value={state}>
+          {shouldMountRuntime && user && (
+            <UploadRuntimeBridge
+              user={user} isAuthLoading={isLoading} setNotice={setNotice} registerClientUpload={registerClientUpload}
+              setSourceProgress={setSourceProgress} setSourcePreviews={setSourcePreviews} notifyCompleted={notifyCompleted}
+              onStateChange={onRuntimeStateChange} onHandlesChange={onRuntimeHandlesChange}
+            />
+          )}
+          {children}
+        </UploadStateContext.Provider>
       </UploadMetaContext.Provider>
     </UploadActionsContext.Provider>
   );
 }
 
-export function useUploadState(): UploadContextState {
-  const ctx = use(UploadStateContext);
-  if (!ctx) throw new Error('useUploadState must be used within an UploadProvider');
-  return ctx;
-}
-export function useUploadActions(): UploadContextActions {
-  const ctx = use(UploadActionsContext);
-  if (!ctx) throw new Error('useUploadActions must be used within an UploadProvider');
-  return ctx;
-}
-export function useUploadMeta(): UploadContextMeta {
-  const ctx = use(UploadMetaContext);
-  if (!ctx) throw new Error('useUploadMeta must be used within an UploadProvider');
-  return ctx;
-}
-export function useUploads(): UploadContextValue {
-  return { state: useUploadState(), actions: useUploadActions(), meta: useUploadMeta() };
-}
+export function useUploadState(): UploadContextState { const ctx = use(UploadStateContext); if (!ctx) throw new Error('useUploadState must be used within an UploadProvider'); return ctx; }
+export function useUploadActions(): UploadContextActions { const ctx = use(UploadActionsContext); if (!ctx) throw new Error('useUploadActions must be used within an UploadProvider'); return ctx; }
+export function useUploadMeta(): UploadContextMeta { const ctx = use(UploadMetaContext); if (!ctx) throw new Error('useUploadMeta must be used within an UploadProvider'); return ctx; }
+export function useUploads(): UploadContextValue { return { state: useUploadState(), actions: useUploadActions(), meta: useUploadMeta() }; }

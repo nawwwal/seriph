@@ -10,7 +10,7 @@ import {
 } from '@/lib/auth/emailPassword';
 import { auth } from '@/lib/firebase/auth';
 import { clearAccountSnapshots } from '@/lib/cache/persistentSnapshots';
-import { clearFamilyDetailNegativeCacheForUser } from '@/lib/cache/familyDetailClient';
+import { clearFamilyDetailNegativeCacheForUser } from '@/lib/cache/familyDetailNegativeCache';
 import { clearFamilyCacheForUser } from '@/lib/cache/familyCache';
 import { clearFamilyPreviewCacheForUser } from '@/lib/cache/familyPreviewCache';
 import { clearSearchIndexCache } from '@/lib/search/searchIndexCache';

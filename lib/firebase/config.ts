@@ -1,15 +1,18 @@
-import {
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  getFirestore,
-  type Firestore,
-} from "firebase/firestore";
-import { getStorage } from "firebase/storage";
-import { app } from "./app";
+import type { Firestore } from 'firebase/firestore';
+import type { FirebaseStorage } from 'firebase/storage';
+import { app } from './app';
 
-function createDb(): Firestore {
-  if (typeof window === "undefined") return getFirestore(app);
+let dbPromise: Promise<Firestore> | undefined;
+let storagePromise: Promise<FirebaseStorage> | undefined;
+
+async function createDb(): Promise<Firestore> {
+  const {
+    initializeFirestore,
+    persistentLocalCache,
+    persistentMultipleTabManager,
+    getFirestore,
+  } = await import('firebase/firestore');
+  if (typeof window === 'undefined') return getFirestore(app);
   try {
     return initializeFirestore(app, {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
@@ -19,7 +22,14 @@ function createDb(): Firestore {
   }
 }
 
-const db = createDb();
-const storage = getStorage(app);
+export function getFirestoreDb(): Promise<Firestore> {
+  dbPromise ??= createDb();
+  return dbPromise;
+}
 
-export { app, db, storage };
+export function getFirebaseStorage(): Promise<FirebaseStorage> {
+  storagePromise ??= import('firebase/storage').then(({ getStorage }) => getStorage(app));
+  return storagePromise;
+}
+
+export { app };

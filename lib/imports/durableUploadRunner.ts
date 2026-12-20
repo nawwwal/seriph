@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import { ref, uploadBytesResumable, type UploadTask } from 'firebase/storage';
-import { storage } from '@/lib/firebase/config';
+import type { UploadTask } from 'firebase/storage';
+import { getFirebaseStorage } from '@/lib/firebase/config';
 import { importBatchApi } from '@/lib/imports/importBatchApi';
 import { createIdempotencyKey, createImportBatchActions, publicImportActionError } from '@/lib/imports/importBatchActions';
 import type { DurableUploadDeps, DurableUploadPhase, DurableUploadResult, DurableUploadSource, RecoverySession, RecoverySource, RegisteredSource, SourceRegistrationInput } from '@/models/import-batch.models';
@@ -132,7 +132,7 @@ export function useDurableUploadRunner({ user, setNotice, registerClientUpload, 
         }
       }
       const api = importBatchApi(await user.getIdToken());
-      const result = await runDurableUpload(sources, { ...api, batchReady: (batchId) => { activeBatchId.current = batchId; }, cancelled: () => cancelRequested.current, resume: async (session, rows) => rows.map((row) => ({ ...row, accepted: true, storagePath: `intake/${user.uid}/${session.batchId}/${row.sourceId}/${filename(row.originalName)}` })), persist: (session) => sessionStorage.setItem(KEY, JSON.stringify(session)), clearPersisted: () => sessionStorage.removeItem(KEY), progress: publishProgress, clearProgress: (sourceId) => publishProgress(sourceId, null), upload: (source, file, progress) => new Promise((resolve, reject) => { if (cancelRequested.current) { reject(new Error('Upload canceled')); return; } const task = uploadBytesResumable(ref(storage, source.storagePath!), file); tasks.current.add(task); const remove = () => tasks.current.delete(task); task.on('state_changed', (snap) => progress(snap.totalBytes ? Math.round(snap.bytesTransferred / snap.totalBytes * 100) : 0), (error) => { remove(); reject(error); }, () => { remove(); progress(100); resolve(); }); }) }, recovery, user.uid);
+      const result = await runDurableUpload(sources, { ...api, batchReady: (batchId) => { activeBatchId.current = batchId; }, cancelled: () => cancelRequested.current, resume: async (session, rows) => rows.map((row) => ({ ...row, accepted: true, storagePath: `intake/${user.uid}/${session.batchId}/${row.sourceId}/${filename(row.originalName)}` })), persist: (session) => sessionStorage.setItem(KEY, JSON.stringify(session)), clearPersisted: () => sessionStorage.removeItem(KEY), progress: publishProgress, clearProgress: (sourceId) => publishProgress(sourceId, null), upload: async (source, file, progress) => { if (cancelRequested.current) throw new Error('Upload canceled'); const [storage, { ref, uploadBytesResumable }] = await Promise.all([getFirebaseStorage(), import('firebase/storage')]); if (cancelRequested.current) throw new Error('Upload canceled'); await new Promise<void>((resolve, reject) => { const task = uploadBytesResumable(ref(storage, source.storagePath!), file); tasks.current.add(task); const remove = () => tasks.current.delete(task); task.on('state_changed', (snap) => progress(snap.totalBytes ? Math.round(snap.bytesTransferred / snap.totalBytes * 100) : 0), (error) => { remove(); reject(error); }, () => { remove(); progress(100); resolve(); }); }); } }, recovery, user.uid);
       if (!result.ok && !result.mutationStarted) { setSourcePreviews([]); setNotice(`Import could not start: ${detail(result.error)}`); }
       else if (!result.ok && (result.phase === 'registering' || result.phase === 'sealing')) setNotice(detail(result.error));
       return result;
