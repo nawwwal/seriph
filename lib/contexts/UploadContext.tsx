@@ -4,33 +4,20 @@ import dynamic from 'next/dynamic';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAuth } from '@/lib/contexts/AuthContext';
 import { clearFamilyDetailNegativeCacheForUser } from '@/lib/cache/familyDetailNegativeCache';
+import { buildFastBatchSnapshot, notifyBatchTerminal, notifyFastComplete, type FastBatchSnapshot } from '@/lib/imports/importNotifications';
 import {
-  EMPTY_CHILDREN,
-  EMPTY_SNAPSHOT,
-  hasSavedRecoverySession,
-  type UploadContextActions,
-  type UploadContextMeta,
-  type UploadContextState,
-  type UploadContextValue,
-  type UploadRuntimeHandles,
-  type UploadRuntimeSnapshot,
-  type UploadSourcePreview,
+  EMPTY_CHILDREN, EMPTY_SNAPSHOT, hasSavedRecoverySession,
+  type UploadContextActions, type UploadContextMeta, type UploadContextState, type UploadContextValue,
+  type UploadRuntimeHandles, type UploadRuntimeSnapshot, type UploadSourcePreview,
 } from '@/lib/contexts/uploadContextTypes';
-import type { ImportBatchChildren } from '@/lib/imports/mapImportBatch';
-import type { DurableUploadResult } from '@/models/import-batch.models';
+import type { ImportBatchChildren, ImportBatchSummary } from '@/lib/imports/mapImportBatch';
+import type { DurableUploadResult, DurableUploadSuccess } from '@/models/import-batch.models';
 import type { WalkedFile } from '@/utils/walkDirectoryEntries';
 
-export type {
-  UploadSourcePreview,
-  UploadContextState,
-  UploadContextActions,
-  UploadContextMeta,
-  UploadContextValue,
-} from '@/lib/contexts/uploadContextTypes';
+export type { UploadSourcePreview, UploadContextState, UploadContextActions, UploadContextMeta, UploadContextValue } from '@/lib/contexts/uploadContextTypes';
 
 const UploadRuntimeBridge = dynamic(() => import('./UploadRuntimeBridge'), { ssr: false });
 const subscribeNoop = () => () => {};
-
 const UploadStateContext = createContext<UploadContextState | undefined>(undefined);
 const UploadActionsContext = createContext<UploadContextActions | undefined>(undefined);
 const UploadMetaContext = createContext<UploadContextMeta | undefined>(undefined);
@@ -40,8 +27,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const uid = user?.uid ?? '';
   const canReadIngests = !isLoading && Boolean(uid);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isTrayOpen, setTrayOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [isClientUploading, setIsClientUploading] = useState(false);
+  const [fastBatch, setFastBatch] = useState<FastBatchSnapshot | null>(null);
   const [sourceProgress, setSourceProgressState] = useState<Record<string, number>>({});
   const [sourcePreviews, setSourcePreviews] = useState<UploadSourcePreview[]>([]);
   const [runtimeOwnerId, setRuntimeOwnerId] = useState('');
@@ -71,10 +60,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     waitersRef.current = [];
   }, []);
 
-  const notifyCompleted = useCallback(() => {
-    if (uid) clearFamilyDetailNegativeCacheForUser(uid);
-    completedCbs.current.forEach((cb) => cb());
-  }, [uid]);
+  const notifyCompleted = useCallback(() => { if (uid) clearFamilyDetailNegativeCacheForUser(uid); completedCbs.current.forEach((cb) => cb()); }, [uid]);
+  const handleTerminal = useCallback((batch: ImportBatchSummary) => { notifyCompleted(); notifyBatchTerminal(batch); }, [notifyCompleted]);
+  const handleFastCompleted = useCallback((result: DurableUploadSuccess) => {
+    if (uid) setFastBatch(buildFastBatchSnapshot(uid, result));
+    notifyCompleted();
+    notifyFastComplete(result);
+  }, [notifyCompleted, uid]);
 
   const setSourceProgress = useCallback((sourceId: string, percent: number | null) => {
     setSourceProgressState((prev) => {
@@ -82,7 +74,6 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       return { ...prev, [sourceId]: Math.max(0, Math.min(100, percent)) };
     });
   }, []);
-
   const onCompleted = useCallback((cb: () => void) => { completedCbs.current.add(cb); return () => { completedCbs.current.delete(cb); }; }, []);
   const registerClientUpload = useCallback((cancel: () => void) => {
     clientCancel.current = cancel; setIsClientUploading(true);
@@ -110,6 +101,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
   const upload = useCallback(async (files: WalkedFile[]): Promise<DurableUploadResult> => {
     if (!canReadIngests || !uid || files.length === 0) return { ok: false, phase: 'setup', mutationStarted: false, error: new Error('Durable upload is unavailable') };
+    setFastBatch(null);
+    setTrayOpen(true);
     try { return await (await waitForRuntime()).upload(files); }
     catch (error) { return { ok: false, phase: 'setup', mutationStarted: false, error }; }
   }, [canReadIngests, uid, waitForRuntime]);
@@ -122,18 +115,17 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const closeImport = useCallback(() => setIsImportOpen(false), []);
 
   const activeRuntime = canReadIngests && runtimeState.ownerId === uid ? runtimeState.snapshot : EMPTY_SNAPSHOT;
-  const state = useMemo<UploadContextState>(() => ({
-    batches: canReadIngests ? activeRuntime.batches : [],
-    childrenByBatch: canReadIngests ? activeRuntime.childrenByBatch : {},
-    notice, isImportOpen, isClientUploading: isClientUploading || activeRuntime.isUploading,
-    sourceProgress, sourcePreviews, recovery: canReadIngests ? activeRuntime.recovery : null,
-  }), [activeRuntime, canReadIngests, isClientUploading, isImportOpen, notice, sourcePreviews, sourceProgress]);
+  const state = useMemo<UploadContextState>(() => {
+    const ownedFast = fastBatch && fastBatch.summary.ownerId === uid ? fastBatch : null;
+    const batches = canReadIngests ? (ownedFast ? [ownedFast.summary, ...activeRuntime.batches] : activeRuntime.batches) : [];
+    const childrenByBatch = canReadIngests ? (ownedFast ? { ...activeRuntime.childrenByBatch, [ownedFast.summary.batchId]: ownedFast.children } : activeRuntime.childrenByBatch) : {};
+    return { batches, childrenByBatch, notice, isImportOpen, isTrayOpen, isClientUploading: isClientUploading || activeRuntime.isUploading, sourceProgress, sourcePreviews, recovery: canReadIngests ? activeRuntime.recovery : null };
+  }, [activeRuntime, canReadIngests, fastBatch, isClientUploading, isImportOpen, isTrayOpen, notice, sourcePreviews, sourceProgress, uid]);
 
   const actions = useMemo<UploadContextActions>(() => ({
-    setNotice, openImport, closeImport, upload, registerClientUpload, cancelClientUpload,
+    setNotice, openImport, closeImport, setTrayOpen, upload, registerClientUpload, cancelClientUpload,
     setSourceProgress, setSourcePreviews, loadChildren, refreshChildren, collapseChildren, onCompleted,
   }), [cancelClientUpload, closeImport, collapseChildren, loadChildren, onCompleted, openImport, refreshChildren, registerClientUpload, setSourceProgress, upload]);
-
   const meta = useMemo<UploadContextMeta>(() => ({ uploadEnabled: canReadIngests && activeRuntime.uploadEnabled }), [activeRuntime.uploadEnabled, canReadIngests]);
 
   return (
@@ -144,6 +136,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             <UploadRuntimeBridge
               user={user} isAuthLoading={isLoading} setNotice={setNotice} registerClientUpload={registerClientUpload}
               setSourceProgress={setSourceProgress} setSourcePreviews={setSourcePreviews} notifyCompleted={notifyCompleted}
+              onTerminal={handleTerminal} onFastCompleted={handleFastCompleted}
               onStateChange={onRuntimeStateChange} onHandlesChange={onRuntimeHandlesChange}
             />
           )}

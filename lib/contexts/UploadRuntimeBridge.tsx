@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import type { User } from 'firebase/auth';
 import { useImportBatchChildren } from '@/lib/hooks/useImportBatchChildren';
 import { useImportBatchFeed } from '@/lib/hooks/useImportBatchFeed';
 import { useDurableUploadRunner } from '@/lib/imports/durableUploadRunner';
-import type { UploadRuntimeHandles, UploadRuntimeSnapshot } from '@/lib/contexts/uploadContextTypes';
+import type { ImportBatchSummary } from '@/lib/imports/mapImportBatch';
+import type { DurableUploadSuccess } from '@/models/import-batch.models';
+import { ACTIVE_IMPORT_STORAGE_KEY, type UploadRuntimeHandles, type UploadRuntimeSnapshot } from '@/lib/contexts/uploadContextTypes';
 
 export interface UploadRuntimeBridgeProps {
   user: User;
@@ -15,6 +17,8 @@ export interface UploadRuntimeBridgeProps {
   setSourceProgress: (sourceId: string, percent: number | null) => void;
   setSourcePreviews: (previews: Array<{ sourceId: string; name: string }>) => void;
   notifyCompleted: () => void;
+  onTerminal: (batch: ImportBatchSummary) => void;
+  onFastCompleted: (result: DurableUploadSuccess) => void;
   onStateChange: (ownerId: string, snapshot: UploadRuntimeSnapshot) => void;
   onHandlesChange: (ownerId: string, handles: UploadRuntimeHandles | null) => void;
 }
@@ -27,18 +31,35 @@ export default function UploadRuntimeBridge({
   setSourceProgress,
   setSourcePreviews,
   notifyCompleted,
+  onTerminal,
+  onFastCompleted,
   onStateChange,
   onHandlesChange,
 }: UploadRuntimeBridgeProps) {
-  const feed = useImportBatchFeed({ user, isAuthLoading, onCompletion: notifyCompleted });
+  const handleTerminal = useCallback((batch: ImportBatchSummary) => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(ACTIVE_IMPORT_STORAGE_KEY) ?? 'null') as { batchId?: unknown } | null;
+      if (saved?.batchId === batch.batchId) sessionStorage.removeItem(ACTIVE_IMPORT_STORAGE_KEY);
+    } catch { /* ignore storage errors */ }
+    onTerminal(batch);
+  }, [onTerminal]);
+
+  const feed = useImportBatchFeed({ user, isAuthLoading, onCompletion: notifyCompleted, onTerminal: handleTerminal });
   const childStatus = useImportBatchChildren({ user, isAuthLoading });
+
+  const handleBatchReady = useCallback((batchId: string) => {
+    try { sessionStorage.setItem(ACTIVE_IMPORT_STORAGE_KEY, JSON.stringify({ ownerId: user.uid, batchId })); } catch { /* ignore storage errors */ }
+    void childStatus.loadChildren(batchId).catch(() => undefined);
+  }, [childStatus, user.uid]);
+
   const runner = useDurableUploadRunner({
     user,
     setNotice,
     registerClientUpload,
     setSourceProgress,
     setSourcePreviews,
-    onFastCompleted: notifyCompleted,
+    onBatchReady: handleBatchReady,
+    onFastCompleted,
   });
 
   const handles = useMemo<UploadRuntimeHandles>(() => ({

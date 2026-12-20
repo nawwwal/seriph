@@ -12,7 +12,9 @@ export interface UploadFailure { state: 'upload_failed' | 'canceled'; detail: st
 export interface DurableUploadSource { sourceId: string; file: File; relativePath: string; }
 export interface RecoverySource { sourceId: string; originalName: string; relativePath: string; size: number; }
 export type DurableUploadPhase = 'setup' | 'creating' | 'registering' | 'resuming' | 'sealing' | 'uploading' | 'completed';
-export interface DurableUploadSuccess { ok: true; batchId: string; phase: 'completed'; }
+export interface FastIngestFamilyResult { familyId: string; slug: string; name: string; styleCount: number; }
+export interface FastIngestFailure { filename: string; error: string; }
+export interface DurableUploadSuccess { ok: true; batchId: string; phase: 'completed'; families?: FastIngestFamilyResult[]; failed?: FastIngestFailure[]; }
 export interface DurableUploadFailure { ok: false; phase: Exclude<DurableUploadPhase, 'completed'>; mutationStarted: boolean; error: unknown; }
 export type DurableUploadResult = DurableUploadSuccess | DurableUploadFailure;
 export interface RecoverySession { ownerId: string; batchId: string; idempotencyKey: string; sourceIds: string[]; sources: RecoverySource[]; }

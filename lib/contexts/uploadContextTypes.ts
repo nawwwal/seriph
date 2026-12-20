@@ -9,6 +9,7 @@ export interface UploadContextState {
   childrenByBatch: Record<string, ImportBatchChildren>;
   notice: string | null;
   isImportOpen: boolean;
+  isTrayOpen: boolean;
   isClientUploading: boolean;
   sourceProgress: Record<string, number>;
   sourcePreviews: UploadSourcePreview[];
@@ -19,6 +20,7 @@ export interface UploadContextActions {
   setNotice: (notice: string | null) => void;
   openImport: () => void;
   closeImport: () => void;
+  setTrayOpen: (open: boolean) => void;
   upload: (files: WalkedFile[]) => Promise<DurableUploadResult>;
   registerClientUpload: (cancel: () => void) => () => void;
   cancelClientUpload: () => void;
@@ -55,6 +57,7 @@ export interface UploadRuntimeHandles {
 }
 
 export const RECOVERY_STORAGE_KEY = 'seriph:durable-import:v1';
+export const ACTIVE_IMPORT_STORAGE_KEY = 'seriph:active-import:v1';
 
 export const EMPTY_CHILDREN: ImportBatchChildren = {
   batch: null,
@@ -72,12 +75,16 @@ export const EMPTY_SNAPSHOT: UploadRuntimeSnapshot = {
   uploadEnabled: true,
 };
 
-export function hasSavedRecoverySession(ownerId?: string): boolean {
-  if (!ownerId || typeof window === 'undefined') return false;
+function matchesOwner(key: string, ownerId: string): boolean {
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(RECOVERY_STORAGE_KEY) ?? 'null') as { ownerId?: unknown } | null;
+    const parsed = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { ownerId?: unknown } | null;
     return parsed?.ownerId === ownerId;
   } catch {
     return false;
   }
+}
+
+export function hasSavedRecoverySession(ownerId?: string): boolean {
+  if (!ownerId || typeof window === 'undefined') return false;
+  return matchesOwner(RECOVERY_STORAGE_KEY, ownerId) || matchesOwner(ACTIVE_IMPORT_STORAGE_KEY, ownerId);
 }

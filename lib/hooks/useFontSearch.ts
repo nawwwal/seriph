@@ -60,8 +60,8 @@ export function useFontSearch() {
   }, []);
 
   const localView = useMemo(
-    () => buildLocalSearchView(searchIndex.items, liveQuery, filters, limit, sort),
-    [filters, limit, liveQuery, searchIndex.items, sort],
+    () => buildLocalSearchView(searchIndex.items, searchQuery, filters, Number.POSITIVE_INFINITY, sort),
+    [filters, searchIndex.items, searchQuery, sort],
   );
   const hasCurrentSearchState = searchQuery === liveQuery
     && searchState?.query === searchQuery

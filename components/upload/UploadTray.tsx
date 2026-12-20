@@ -19,9 +19,8 @@ const average = (values: number[]) =>
 
 export default function UploadTray() {
   const { user } = useAuth();
-  const { batches, childrenByBatch, isClientUploading, notice, sourcePreviews, sourceProgress } = useUploadState();
-  const { cancelClientUpload, loadChildren, refreshChildren, collapseChildren, setNotice, setSourcePreviews } = useUploadActions();
-  const [open, setOpen] = useState(false);
+  const { batches, childrenByBatch, isClientUploading, isTrayOpen, notice, sourcePreviews, sourceProgress } = useUploadState();
+  const { cancelClientUpload, loadChildren, refreshChildren, collapseChildren, setNotice, setSourcePreviews, setTrayOpen } = useUploadActions();
   const [error, setError] = useState<string | null>(null);
   const [prevBatches, setPrevBatches] = useState<ImportBatchSummary[]>([]);
   const [trackedIds, setTrackedIds] = useState<Set<string>>(() => new Set());
@@ -31,12 +30,12 @@ export default function UploadTray() {
     const nextTracked = new Set(trackedIds);
     const nextDismissed = new Set(dismissedIds);
     for (const batch of batches) {
-      if (batch.outcome === 'active') {
+      if (batch.outcome === 'active' || batch.batchId.startsWith('fast-')) {
         nextTracked.add(batch.batchId);
-        nextDismissed.delete(batch.batchId);
       } else if (batch.outcome === 'canceled') {
         nextTracked.delete(batch.batchId);
       }
+      if (batch.outcome === 'active') nextDismissed.delete(batch.batchId);
     }
     setPrevBatches(batches);
     setTrackedIds(nextTracked);
@@ -68,15 +67,15 @@ export default function UploadTray() {
 
   const families = headline ? (childrenByBatch[headline.batchId]?.familyPlans ?? []) : [];
   const rawProgress = uploadTransferred
-    ? undefined
+    ? (headline ? currentImportPercent(headline) : undefined)
     : average(progressValues) ?? (headline ? currentImportPercent(headline) : undefined);
   const usefulProgress = status === 'Uploading' || (rawProgress ?? 0) > 0 ? rawProgress : undefined;
-  const presentation = uploadTrayPresentation({ batch: headline, families, sources: sourcePreviews, status, progress: usefulProgress, notice });
+  const presentation = uploadTrayPresentation({ batch: headline, families, sources: sourcePreviews, sourceProgress, status, progress: usefulProgress, notice });
   const active = status === 'Uploading' || status === 'Adding fonts';
 
   const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (!headline) return;
+    setTrayOpen(nextOpen);
+    if (!headline || headline.batchId.startsWith('fast-')) return;
     if (nextOpen) {
       void loadChildren(headline.batchId).catch(() => undefined);
       void refreshChildren(headline.batchId).catch(() => undefined);
@@ -87,7 +86,7 @@ export default function UploadTray() {
 
   const handleCancel = async () => {
     if (isClientUploading) { cancelClientUpload(); return; }
-    if (!headline || !batchActions) return;
+    if (!headline || !batchActions || headline.batchId.startsWith('fast-')) return;
     setError(null);
     try { await batchActions.cancel({ batchId: headline.batchId, idempotencyKey: createIdempotencyKey('cancel') }); }
     catch (cause) { setError(publicImportActionError(cause)); }
@@ -95,20 +94,19 @@ export default function UploadTray() {
 
   const handleDismiss = () => {
     if (headline) setDismissedIds((ids) => new Set(ids).add(headline.batchId));
-    setOpen(false);
+    setTrayOpen(false);
     setSourcePreviews([]);
     if (notice) setNotice(null);
   };
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={isTrayOpen} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         aria-label={`${status}: ${presentation.detail}`}
-        className="flex h-full items-center gap-1.5 border-l border-[var(--ink)] px-2.5 sm:px-3 text-[10px] font-bold uppercase whitespace-nowrap hover:bg-[var(--control-track)] theme-focus-ring"
+        className="flex h-full items-center gap-1.5 border-l border-[var(--ink)] px-2.5 sm:px-3 text-[10px] font-bold uppercase tabular-nums whitespace-nowrap hover:bg-[var(--control-track)] theme-focus-ring"
       >
         <TrayStatusIcon status={status} size={13} />
-        <span className="hidden sm:inline">{status}</span>
-        {presentation.progress !== undefined && <span className="opacity-60">{presentation.progress}%</span>}
+        <span className="hidden sm:inline">{presentation.triggerLabel}</span>
       </PopoverTrigger>
       <PopoverContent side="top" align="end" sideOffset={8} className="w-[min(92vw,30rem)] p-0 overflow-hidden">
         <UploadTrayBody

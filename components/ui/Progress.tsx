@@ -19,7 +19,7 @@ export function Progress({
   return (
     <SdkProgress value={value ?? null} aria-label={label} className={cn('w-full', className)}>
       <ProgressTrack className="h-1.5 w-full overflow-hidden bg-[var(--control-track)]">
-        <ProgressIndicator className="h-full bg-[var(--ink)] transition-[width] duration-150 ease-out data-[indeterminate]:w-1/3 data-[indeterminate]:animate-pulse" />
+        <ProgressIndicator className="h-full bg-[var(--ink)] transition-[width] duration-200 ease-out motion-reduce:transition-none data-[indeterminate]:w-1/3 data-[indeterminate]:animate-pulse motion-reduce:data-[indeterminate]:animate-none" />
       </ProgressTrack>
     </SdkProgress>
   );

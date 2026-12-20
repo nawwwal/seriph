@@ -15,10 +15,15 @@ function firestoreChildrenListener(uid: string): ImportBatchChildrenListener {
       let disposed = false;
       let stop: (() => void) | null = null;
       void Promise.all([getFirestoreDb(), import('firebase/firestore')]).then(
-        ([db, { collection, limit, onSnapshot, orderBy, query }]) => {
+        ([db, { collection, doc, limit, onSnapshot, orderBy, query }]) => {
           if (disposed) return;
+          if (kind === 'batch') {
+            const ref = doc(db, 'users', uid, 'importBatches', batchId);
+            stop = onSnapshot(ref, (snap) => rows(snap.exists() ? [{ id: snap.id, ...snap.data() }] : []), error);
+            return;
+          }
           const ref = collection(db, 'users', uid, 'importBatches', batchId, kind);
-          stop = onSnapshot(query(ref, orderBy('__name__'), limit(50)), (snapshot) => rows(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }))), error);
+          stop = onSnapshot(query(ref, orderBy('__name__'), limit(50)), (snapshot) => rows(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))), error);
         },
         (err) => { if (!disposed) error(err); },
       );

@@ -12,7 +12,9 @@ import { clearSearchIndexCache } from '@/lib/search/searchIndexCache';
 import type { SearchIndexItem } from '@/models/search.models';
 import type { ShelfFamily } from '@/models/shelf.models';
 import { deriveAvailableInitials, filterFamiliesByInitial, type AlphabetInitial, type LetterInitial } from './alphabetFilter';
-import { applyShelfFilters, deriveShelfMoods, emptyShelfFilters, hasShelfFilters, type ShelfFilterState } from './shelfFilters';
+import { applyShelfFilters, deriveShelfMoods, hasShelfFilters, type ShelfFilterState } from './shelfFilters';
+import { buildShelfSliceResetKey } from './shelfSlicePagination';
+import { useShelfSlicePagination } from './useShelfSlicePagination';
 import {
   DEFAULT_SHELF_URL_STATE,
   getServerShelfUrlSnapshot,
@@ -88,6 +90,19 @@ export function useHomeShelfView(user: User) {
     const byInitial = filterFamiliesByInitial(byFilters, activeInitial);
     return sortCatalogFamilies(byInitial, sort);
   }, [activeInitial, filters, fullPool, indexById, sort]);
+  const sliceResetKey = useMemo(
+    () => buildShelfSliceResetKey(activeInitial, filters, sort),
+    [activeInitial, filters, sort],
+  );
+  const {
+    pagedItems: pagedFamilies,
+    hasMoreClient,
+    loadMoreClient,
+  } = useShelfSlicePagination({
+    items: visibleFamilies,
+    enabled: needsFullPool,
+    resetKey: sliceResetKey,
+  });
   const moods = useMemo(() => deriveShelfMoods(searchIndex.items), [searchIndex.items]);
 
   const updateInitial = useCallback((next: AlphabetInitial) => startTransition(() => {
@@ -108,7 +123,8 @@ export function useHomeShelfView(user: User) {
     shelf, mutations, mergeSuggestions: merge.suggestions, onDismissSuggestion: merge.dismiss,
     handleAddFonts: openImport, activeInitial, setSelectedInitial: updateInitial, presentInitials,
     filters, setFilters: updateFilters, sort, setSort: updateSort, hasActiveFilters, resetFilters,
-    moods, visibleFamilies, showShelfSkeleton, isEmpty: !showShelfSkeleton && shelf.families.length === 0,
+    moods, visibleFamilies, pagedFamilies, hasMoreClient, loadMoreClient, needsFullPool,
+    showShelfSkeleton, isEmpty: !showShelfSkeleton && shelf.families.length === 0,
     hasBlockingError: Boolean(shelf.error && shelf.families.length === 0),
   };
 }
