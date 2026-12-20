@@ -3,7 +3,7 @@ import { buildInventoryItem, type InventoryItem } from "./inventory";
 import { discoverZip, persistArchiveDiscovery } from "./discoverZip";
 import type { ArchiveChild } from "./discoverZip";
 import { createItemOnce, importItemRef, markItemTerminalOnce } from "../store/itemStore";
-import { reserveArchiveBytesOnce } from "../store/batchStore";
+import { reconcileArchiveBytesOnce, reserveArchiveBytesOnce } from "../store/batchStore";
 import { importSourceRef } from "../store/paths";
 import { transitionSource, type SourceInput } from "../store/sourceStore";
 import type { ImportTaskPayload } from "../tasks/enqueue";
@@ -37,6 +37,11 @@ async function expandItem(item: InventoryItem, bytes: Buffer, runtime: Discovery
     reserve: async (reservationId, size) => {
       const result = await reserveArchiveBytesOnce(runtime.db, { ownerId: item.ownerId, batchId: item.batchId, reservationId, bytes: size, maxBytes: runtime.limits.maxExpandedBatchBytes });
       if (result.kind === "batch_missing") throw new Error("import batch missing while reserving archive bytes");
+      return result;
+    },
+    reconcile: async (reservationId, size) => {
+      const result = await reconcileArchiveBytesOnce(runtime.db, { ownerId: item.ownerId, batchId: item.batchId, reservationId, bytes: size, maxBytes: runtime.limits.maxExpandedBatchBytes });
+      if (result.kind === "batch_missing") throw new Error("import batch missing while reconciling archive bytes");
       return result;
     } });
   if (discovery.canceled) return false;
