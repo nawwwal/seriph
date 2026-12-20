@@ -2,6 +2,7 @@ import * as unzipper from "unzipper";
 import { buildInventoryItem, type InventoryInput, type InventoryItem, type InventoryProvenance } from "./inventory";
 import { assessArchiveEntry, type ArchiveDecision, type ArchiveLimits, review } from "./archivePolicy";
 import { archiveStagingPath } from "./archivePaths";
+import { createChunkedBudgetReserver, createThrottledCancelCheck } from "./archiveLoopControls";
 import type { ImportTaskPayload } from "../tasks/enqueue";
 export { persistArchiveDiscovery } from "./archivePersistence";
 
@@ -81,15 +82,29 @@ export async function discoverZip(input: DiscoverZipInput): Promise<ArchiveDisco
   const files = directory.files.filter((file) => allowed.has(file.path) && !seenPaths.has(file.path) && seenPaths.add(file.path))
     .sort((a, b) => a.path.localeCompare(b.path));
   const children: ArchiveChild[] = [];
+  const cancel = createThrottledCancelCheck(input.isCanceled);
+  if (files.length > 0 && await cancel.isCanceled()) return { children, reviews, canceled: true };
+  let wholeBudget: number | undefined;
+  let budget: ReturnType<typeof createChunkedBudgetReserver> | undefined;
+  if (input.reserve && files.length > 0) {
+    const totalPlannedBytes = files.reduce((sum, file) => sum + file.uncompressedSize, 0);
+    const whole = await input.reserve(`${input.archiveItemId}:archive`, totalPlannedBytes);
+    if (whole.kind === "exceeded") budget = createChunkedBudgetReserver({ itemId: input.archiveItemId, maxBytes: input.limits.maxExpandedBatchBytes, reserve: input.reserve });
+    else wholeBudget = whole.reservationBytes + whole.remainingBytes;
+  }
   let expandedBytes = 0;
   for (const file of files) {
-    if (await input.isCanceled?.()) return { children, reviews, canceled: true };
-    const reservation = input.reserve ? await input.reserve(`${input.archiveItemId}:${file.path}`, file.uncompressedSize) : undefined;
-    if (reservation?.kind === "exceeded") { reviews.push(context(review(file.path, "expanded_size"))); continue; }
-    const extractionBudget = reservation ? reservation.remainingBytes + reservation.reservationBytes : input.limits.maxExpandedBatchBytes;
-    const extracted = await extractEntryBounded(file, input.limits.maxEntryBytes, extractionBudget, reservation ? 0 : expandedBytes);
+    if (await cancel.isCanceled()) return { children, reviews, canceled: true };
+    let extractionBudget = wholeBudget ?? input.limits.maxExpandedBatchBytes;
+    if (budget) {
+      const reservation = await budget.reserve(file.path, file.uncompressedSize);
+      if (reservation.kind === "exceeded") { reviews.push(context(review(file.path, "expanded_size"))); continue; }
+      extractionBudget = reservation.remainingBytes + reservation.reservationBytes;
+    }
+    const extracted = await extractEntryBounded(file, input.limits.maxEntryBytes, extractionBudget, budget ? 0 : expandedBytes);
     if (!Buffer.isBuffer(extracted)) { reviews.push(context(extracted)); continue; }
     const bytes = extracted;
+    budget?.reconcileActual(file.uncompressedSize, bytes.byteLength);
     expandedBytes += bytes.byteLength;
     const safePath = allowed.get(file.path)!.normalizedPath!;
     const lineage = [...input.archiveLineage, { archiveItemId: input.archiveItemId, entryPath: file.path }];
@@ -102,5 +117,6 @@ export async function discoverZip(input: DiscoverZipInput): Promise<ArchiveDisco
     children.push({ inventory: { ...inventory, stagingPath }, staging: { path: stagingPath, bytes, contentHash: inventory.sha256 },
       task: { kind: "discover_item", ownerId: input.ownerId, batchId: input.batchId, resourceId: inventory.itemId, planVersion: 1, archiveBudgetKey: input.batchId } });
   }
+  if (children.length > 0 && await cancel.checkNow()) return { children, reviews, canceled: true };
   return { children, reviews };
 }
