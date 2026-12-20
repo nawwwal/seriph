@@ -44,11 +44,13 @@ export function buildLocalSearchView(
     const candidates = rankLocalSearch(items, query, Number.POSITIVE_INFINITY);
     const filtered = filterSearchResults(candidates, filters);
     const ordered = sort === 'relevance' ? filtered : sortCatalogFamilies(filtered, sort);
-    return { facets: buildSearchFacets(candidates, filters), resultCount: ordered.length, results: ordered.slice(0, limit) };
+    const results = Number.isFinite(limit) ? ordered.slice(0, limit) : ordered;
+    return { facets: buildSearchFacets(candidates, filters), resultCount: ordered.length, results };
   }
   const filtered = filterSearchResults(items, filters);
   const ordered = sortCatalogFamilies(filtered, sort === 'relevance' ? 'name-asc' : sort);
-  return { facets: buildSearchFacets(items, filters), resultCount: ordered.length, results: ordered.slice(0, limit).map(asLocalResult) };
+  const results = (Number.isFinite(limit) ? ordered.slice(0, limit) : ordered).map(asLocalResult);
+  return { facets: buildSearchFacets(items, filters), resultCount: ordered.length, results };
 }
 
 export function buildSearchRefinementState({
@@ -64,7 +66,7 @@ export function buildSearchRefinementState({
   const merged = canUseSemanticResults
     ? mergeSearchResults(semanticResults, localView.results, Number.POSITIVE_INFINITY)
     : localView.results;
-  const ordered = sort === 'relevance' ? merged : sortCatalogFamilies(merged, sort);
+  const ordered = !canUseSemanticResults || sort === 'relevance' ? merged : sortCatalogFamilies(merged, sort);
   const totalCount = Math.max(localView.resultCount, ordered.length);
   const resultPresentation: SearchResultPresentation = localView.resultCount === 0 && ordered.length > 0 ? 'suggestions' : 'matches';
   return { results: ordered.slice(0, limit), totalCount, isRefining, resultPresentation };

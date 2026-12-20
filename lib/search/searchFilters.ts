@@ -33,14 +33,13 @@ export function matchesSearchFilters(item: SearchResultItem, filters: SearchFilt
   return inStyleRanges(item.styleCount, filters.styleRanges);
 }
 
-function countedOptions(values: string[], selected: string[] = [], limit = 10): SearchFacetOption[] {
-  const counts = new Map<string, number>();
-  for (const value of values) if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+function countedOptions(counts: Map<string, number>, selected: string[] = [], limit = 10): SearchFacetOption[] {
+  const selectedSet = new Set(selected);
   for (const value of selected) if (value && !counts.has(value)) counts.set(value, 0);
   return [...counts.entries()]
     .sort((a, b) => {
-      const aSelected = selected.includes(a[0]) ? 1 : 0;
-      const bSelected = selected.includes(b[0]) ? 1 : 0;
+      const aSelected = selectedSet.has(a[0]) ? 1 : 0;
+      const bSelected = selectedSet.has(b[0]) ? 1 : 0;
       return bSelected - aSelected || b[1] - a[1] || a[0].localeCompare(b[0]);
     })
     .slice(0, Math.max(limit, selected.length))
@@ -48,22 +47,53 @@ function countedOptions(values: string[], selected: string[] = [], limit = 10): 
 }
 
 export function buildSearchFacets(items: SearchResultItem[], filters: SearchFilters): SearchFacets {
-  const classificationBase = items.filter((item) => matchesSearchFilters(item, { ...filters, classifications: [] }));
-  const moodBase = items.filter((item) => matchesSearchFilters(item, { ...filters, moods: [] }));
-  const styleBase = items.filter((item) => matchesSearchFilters(item, { ...filters, styleRanges: [] }));
-  const variableBase = items.filter((item) => matchesSearchFilters(item, { ...filters, variable: 'any' }));
+  const classificationSet = filters.classifications.length ? new Set(filters.classifications) : null;
+  const moodSet = filters.moods.length ? new Set(filters.moods) : null;
+  const hasStyleFilter = filters.styleRanges.length > 0;
+  const classificationCounts = new Map<string, number>();
+  const moodCounts = new Map<string, number>();
+  const styleCounts: Record<SearchStyleRange, number> = { '1': 0, '2-4': 0, '5-8': 0, '9+': 0 };
+  let variableCount = 0;
+  let staticCount = 0;
+
+  for (const item of items) {
+    const matchesVar = filters.variable === 'any' || (filters.variable === 'variable' ? item.isVariable : !item.isVariable);
+    const matchesClass = !classificationSet || classificationSet.has(item.classification);
+    const matchesMood = !moodSet || Boolean(item.moods?.some((mood) => moodSet.has(mood)));
+    const matchesStyle = !hasStyleFilter || inStyleRanges(item.styleCount, filters.styleRanges);
+
+    if (matchesVar && matchesMood && matchesStyle && item.classification) {
+      classificationCounts.set(item.classification, (classificationCounts.get(item.classification) ?? 0) + 1);
+    }
+    if (matchesVar && matchesClass && matchesStyle && item.moods) {
+      for (const mood of item.moods) {
+        if (mood && isTaxonomyMood(mood)) moodCounts.set(mood, (moodCounts.get(mood) ?? 0) + 1);
+      }
+    }
+    if (matchesVar && matchesClass && matchesMood) {
+      const count = item.styleCount;
+      if (count === 1) styleCounts['1'] += 1;
+      else if (count >= 2 && count <= 4) styleCounts['2-4'] += 1;
+      else if (count >= 5 && count <= 8) styleCounts['5-8'] += 1;
+      else if (count >= 9) styleCounts['9+'] += 1;
+    }
+    if (matchesClass && matchesMood && matchesStyle) {
+      if (item.isVariable) variableCount += 1;
+      else staticCount += 1;
+    }
+  }
 
   return {
-    classifications: countedOptions(classificationBase.map((item) => item.classification), filters.classifications, 8),
-    moods: countedOptions(moodBase.flatMap((item) => item.moods ?? []).filter(isTaxonomyMood), filters.moods, 12),
-    styleRanges: Object.entries(styleRanges).map(([value, range]) => ({
+    classifications: countedOptions(classificationCounts, filters.classifications, 8),
+    moods: countedOptions(moodCounts, filters.moods, 12),
+    styleRanges: (Object.entries(styleRanges) as Array<[SearchStyleRange, { label: string }]>).map(([value, range]) => ({
       value,
       label: range.label,
-      count: styleBase.filter((item) => inStyleRanges(item.styleCount, [value as SearchStyleRange])).length,
+      count: styleCounts[value],
     })),
     variable: [
-      { value: 'variable', label: 'Variable', count: variableBase.filter((item) => item.isVariable).length },
-      { value: 'static', label: 'Static', count: variableBase.filter((item) => !item.isVariable).length },
+      { value: 'variable', label: 'Variable', count: variableCount },
+      { value: 'static', label: 'Static', count: staticCount },
     ],
   };
 }

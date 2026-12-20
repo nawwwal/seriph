@@ -5,6 +5,7 @@ import { diceFromTrigrams, normalizeSearchInput } from '@/lib/search/searchText'
 export { normalizeSearchInput } from '@/lib/search/searchText';
 
 const MIN_SCORE = 0.25;
+const DEFAULT_FUZZY_THRESHOLD = 24;
 const EMPTY_GRAMS = new Set<string>();
 
 function tokenScore(queryTokens: string[], itemTokens: string[], itemSet: Set<string>): number {
@@ -67,7 +68,12 @@ export function scoreSearchItem(queryText: string, item: SearchIndexItem): numbe
   return Math.min(1, Math.max(cheapScore(query, prepared), fuzzyScore(query, prepared)));
 }
 
-export function rankLocalSearch(items: SearchIndexItem[], queryText: string, limit = 24): SearchResultItem[] {
+export function rankLocalSearch(
+  items: SearchIndexItem[],
+  queryText: string,
+  limit = 24,
+  fuzzyThreshold = Math.min(limit, DEFAULT_FUZZY_THRESHOLD),
+): SearchResultItem[] {
   const query = prepareSearchQuery(queryText);
   if (!query) return [];
   const ranked: Array<{ item: SearchIndexItem; score: number }> = [];
@@ -77,10 +83,10 @@ export function rankLocalSearch(items: SearchIndexItem[], queryText: string, lim
     const item = prepareSearchItem(rawItem);
     const score = cheapScore(query, item);
     if (score >= MIN_SCORE) ranked.push({ item: rawItem, score });
-    else if (ranked.length < limit) fuzzyPool.push({ prepared: item, score });
+    else if (ranked.length < fuzzyThreshold) fuzzyPool.push({ prepared: item, score });
   }
 
-  if (ranked.length < limit && query.tokens.some((token) => token.length >= 3)) {
+  if (ranked.length < fuzzyThreshold && query.tokens.some((token) => token.length >= 3)) {
     for (const { prepared, score } of fuzzyPool) {
       const nextScore = Math.max(score, fuzzyScore(query, prepared));
       if (nextScore >= MIN_SCORE) ranked.push({ item: prepared.item, score: nextScore });
