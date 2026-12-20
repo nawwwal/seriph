@@ -37,17 +37,17 @@ test("writeArtifacts sets allowlisted Content-Type on original and fallback serv
   transcodeMod.toWoff2 = async (_buf, fmt) => (fmt === "TTF" ? Buffer.from("woff2") : null);
   t.after(() => { storageMod.getStorage = origGetStorage; transcodeMod.toWoff2 = origToWoff2; });
 
-  await writeArtifacts({ slug: "f1", version: "v1", fileBuffer: Buffer.from("ttf"), format: "TTF", origFilename: "F1.ttf", woff2Filename: "F1.woff2", logLabel: "F1.ttf" });
-  await writeArtifacts({ slug: "f2", version: "v1", fileBuffer: Buffer.from("woff"), format: "WOFF", origFilename: "F2.woff", woff2Filename: "F2.woff2", logLabel: "F2.woff" });
-  await writeArtifacts({ slug: "f3", version: "v1", fileBuffer: Buffer.from("eot"), format: "EOT", origFilename: "F3.eot", woff2Filename: "F3.woff2", logLabel: "F3.eot" });
+  await writeArtifacts({ ownerId: "owner-1", slug: "f1", version: "v1", fileBuffer: Buffer.from("ttf"), format: "TTF", origFilename: "F1.ttf", woff2Filename: "F1.woff2", logLabel: "F1.ttf" });
+  await writeArtifacts({ ownerId: "owner-1", slug: "f2", version: "v1", fileBuffer: Buffer.from("woff"), format: "WOFF", origFilename: "F2.woff", woff2Filename: "F2.woff2", logLabel: "F2.woff" });
+  await writeArtifacts({ ownerId: "owner-1", slug: "f3", version: "v1", fileBuffer: Buffer.from("eot"), format: "EOT", origFilename: "F3.eot", woff2Filename: "F3.woff2", logLabel: "F3.eot" });
 
   assert.deepEqual(saved.map((s) => [s.path, s.contentType]), [
-    ["d/f1/v1/F1.ttf", "font/ttf"],
-    ["s/f1/v1/F1.woff2", "font/woff2"],
-    ["d/f2/v1/F2.woff", "font/woff"],
-    ["s/f2/v1/F2.woff", "font/woff"],
-    ["d/f3/v1/F3.eot", "application/octet-stream"],
-    ["s/f3/v1/F3.eot", "application/octet-stream"],
+    ["d/owner-1/f1/v1/F1.ttf", "font/ttf"],
+    ["s/owner-1/f1/v1/F1.woff2", "font/woff2"],
+    ["d/owner-1/f2/v1/F2.woff", "font/woff"],
+    ["s/owner-1/f2/v1/F2.woff", "font/woff"],
+    ["d/owner-1/f3/v1/F3.eot", "application/octet-stream"],
+    ["s/owner-1/f3/v1/F3.eot", "application/octet-stream"],
   ]);
 });
 
@@ -105,6 +105,6 @@ test("handleFastIngestRequest ignores client contentType and writes parsed font 
     assert.equal(obj.contentType, "font/ttf");
     assert.notEqual(obj.contentType, "text/plain; x-marker=unvalidated");
   }
-  assert.ok(savedObjects.some((o) => o.path.startsWith("d/verifytestfont/") && o.path.endsWith("/VerifyTestFont-Regular.ttf")));
-  assert.ok(savedObjects.some((o) => o.path.startsWith("s/verifytestfont/") && o.path.endsWith("/VerifyTestFont-Regular.ttf")));
+  assert.ok(savedObjects.some((o) => o.path.startsWith("d/test-user-1/verifytestfont/") && o.path.endsWith("/VerifyTestFont-Regular.ttf")));
+  assert.ok(savedObjects.some((o) => o.path.startsWith("s/test-user-1/verifytestfont/") && o.path.endsWith("/VerifyTestFont-Regular.ttf")));
 });

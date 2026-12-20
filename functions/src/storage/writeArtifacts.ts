@@ -26,6 +26,7 @@ export interface WrittenArtifacts {
 /** Write the original (download) artifact and the web artifact (woff2, or the
  *  original under s/ when transcode is unavailable) to the public bucket. */
 export async function writeArtifacts(params: {
+  ownerId: string;
   slug: string;
   version: string;
   fileBuffer: Buffer;
@@ -35,11 +36,11 @@ export async function writeArtifacts(params: {
   woff2Filename: string;
   logLabel: string;
 }): Promise<WrittenArtifacts> {
-  const { slug, version, fileBuffer, format, origFilename, woff2Filename, logLabel } = params;
+  const { ownerId, slug, version, fileBuffer, format, origFilename, woff2Filename, logLabel } = params;
   const bucket = getStorage().bucket(publicBucketName());
   const origContentType = fontContentType(format);
 
-  const origStoragePath = originalPath(slug, version, origFilename);
+  const origStoragePath = originalPath(ownerId, slug, version, origFilename);
   const [, woff2] = await Promise.all([
     bucket.file(origStoragePath).save(fileBuffer, {
       resumable: false,
@@ -49,7 +50,7 @@ export async function writeArtifacts(params: {
     toWoff2(fileBuffer, format),
   ]);
   let servedFilename = woff2Filename;
-  let servedStoragePath = servedPath(slug, version, woff2Filename);
+  let servedStoragePath = servedPath(ownerId, slug, version, woff2Filename);
   if (woff2) {
     await bucket.file(servedStoragePath).save(Buffer.from(woff2), {
       resumable: false,
@@ -59,7 +60,7 @@ export async function writeArtifacts(params: {
   } else {
     logger.warn(`[${logLabel}] woff2 transcode unavailable (${format}); serving original.`);
     servedFilename = origFilename;
-    servedStoragePath = servedPath(slug, version, origFilename);
+    servedStoragePath = servedPath(ownerId, slug, version, origFilename);
     await bucket.file(servedStoragePath).save(fileBuffer, {
       resumable: false,
       contentType: origContentType,

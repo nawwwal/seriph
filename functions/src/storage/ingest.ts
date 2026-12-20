@@ -85,7 +85,7 @@ export function planIngestedFont(parsed: any, originalFilename: string): IngestP
 export async function ingestFont(params: {
   fileBuffer: Buffer;
   originalFilename: string;
-  ownerId?: string;
+  ownerId: string;
   skipSummaryRebuild?: boolean;
 }): Promise<IngestResult | null> {
   const { fileBuffer, originalFilename, ownerId, skipSummaryRebuild } = params;
@@ -104,7 +104,7 @@ export async function ingestFont(params: {
   const version = hash.slice(0, 8);
 
   const { origStoragePath, servedStoragePath, servedFilename } = await writeArtifacts({
-    slug, version, fileBuffer, format, origExt, origFilename, woff2Filename, logLabel: originalFilename,
+    ownerId, slug, version, fileBuffer, format, origExt, origFilename, woff2Filename, logLabel: originalFilename,
   });
 
   const { axes } = plan;
