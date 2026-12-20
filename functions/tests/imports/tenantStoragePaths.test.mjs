@@ -101,6 +101,25 @@ test("serveFontHandler serves both tenant-scoped and legacy /s/** and /d/** path
   });
   t.after(() => { storageMod.getStorage = saved; });
 
+  const ownedFamily = {
+    ownerId: "owner-a",
+    slug: "test-font",
+    faces: [{
+      woff2: { storagePath: "s/test-font/deadbeef/TestFont-Regular.woff2" },
+      original: { storagePath: "d/test-font/deadbeef/TestFont-Regular.otf" },
+    }],
+  };
+  const deps = {
+    auth: { verifyIdToken: async () => ({ uid: "owner-a" }) },
+    db: {
+      collection: () => ({
+        doc: (id) => ({
+          get: async () => ({ exists: id === "owner-a__test-font", id, data: () => ownedFamily }),
+        }),
+      }),
+    },
+  };
+
   const invoke = async (path) => {
     const headers = {};
     let statusCode = 200;
@@ -111,7 +130,7 @@ test("serveFontHandler serves both tenant-scoped and legacy /s/** and /d/** path
       json() { return this; },
       send() { return this; },
     });
-    await serveFontHandler({ method: "GET", path }, res);
+    await serveFontHandler({ method: "GET", path, headers: { authorization: "Bearer owner-a-token" } }, res, deps);
     return { statusCode, headers };
   };
 

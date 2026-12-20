@@ -11,6 +11,22 @@ export interface CatalogCoverFace {
   cdnUrl?: string;
 }
 
+export interface FontFamilyShare {
+  enabled: boolean;
+  token?: string;
+  updatedAt?: FirebaseFirestore.Timestamp | Date | string;
+}
+
+export interface FontShareDoc {
+  token: string;
+  ownerId: string;
+  familyId: string;
+  slug: string;
+  enabled: boolean;
+  createdAt?: FirebaseFirestore.Timestamp | Date | string;
+  updatedAt?: FirebaseFirestore.Timestamp | Date | string;
+}
+
 export interface FontFamilyDoc {
   id: string;
   slug: string;
@@ -30,6 +46,7 @@ export interface FontFamilyDoc {
   coverFace?: CatalogCoverFace;
   enrichment?: FontEnrichment;
   ownerId?: string;
+  share?: FontFamilyShare;
   status: FamilyStatus;
   hidden?: boolean;
   mergedInto?: string;

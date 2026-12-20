@@ -1,48 +1,57 @@
 'use client';
 
-import { useMemo } from 'react';
-import type { Font, FontFamily } from '@/models/font.models';
+import { useMemo, useState } from 'react';
+import type { FontFamily, FontFamilyShare } from '@/models/font.models';
+import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/lib/contexts/AuthContext';
+import {
+  buildPublicShareUrls,
+  downloadOriginalFont,
+  updateFamilyShare,
+  type ShareAction,
+} from '@/lib/api/familyShare';
 import { toast } from '@/lib/ui/toast';
 import { useOptionalFamilyDetail } from './FamilyDetailContext';
 import { copyTextWithFallback } from './typePlaygroundCopy';
 import { isItalicFace } from './typePlaygroundState';
 import CopyRow from './CopyRow';
 
-function css2Spec(fonts: Font[]): string {
-  if (fonts.length === 0) return '';
-  const hasItalic = fonts.some((font) => isItalicFace(font));
-  if (hasItalic) {
-    const tuples = [...new Set(fonts.map((font) => `${isItalicFace(font) ? 1 : 0},${font.weight || 400}`))]
-      .sort((a, b) => {
-        const [ia, wa] = a.split(',').map(Number);
-        const [ib, wb] = b.split(',').map(Number);
-        return ia! - ib! || wa! - wb!;
-      });
-    return `:ital,wght@${tuples.join(';')}`;
-  }
-  const weights = [...new Set(fonts.map((font) => font.weight || 400))].sort((a, b) => a - b);
-  if (weights.length > 1) return `:wght@${weights.join(';')}`;
-  return weights[0] && weights[0] !== 400 ? `:wght@${weights[0]}` : '';
-}
-
 export default function UseFontPanel({ family }: { family: FontFamily }) {
   const ctx = useOptionalFamilyDetail();
+  const { user } = useAuth();
   const activeFace = ctx?.state.selectedFace;
+  const [shareOverride, setShareOverride] = useState<{ familyId: string; share: FontFamilyShare } | null>(null);
+  const [isUpdatingShare, setIsUpdatingShare] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
 
-  const info = useMemo(() => {
+  const share = shareOverride?.familyId === family.id
+    ? shareOverride.share
+    : (family.share ?? { enabled: false });
+
+  const targetFace = useMemo(() => {
     const fonts = family.fonts || [];
-    const target = activeFace ?? fonts.find((f) => f.weight === 400 && !isItalicFace(f)) ?? fonts[0];
-    const cdnUrl = typeof target?.metadata?.cdnUrl === 'string' ? target.metadata.cdnUrl : undefined;
-    const downloadUrl = typeof target?.metadata?.downloadUrl === 'string' ? target.metadata.downloadUrl : undefined;
-    let origin = '';
-    try { if (cdnUrl) origin = new URL(cdnUrl).origin; } catch { origin = ''; }
-    const familyParam = encodeURIComponent(family.name).replace(/%20/g, '+');
-    const cssHref = origin ? `${origin}/css2?family=${familyParam}${css2Spec(fonts)}&display=swap` : '';
-    const linkSnippet = cssHref ? `<link rel="stylesheet" href="${cssHref}">` : '';
-    return { cdnUrl, downloadUrl, cssHref, linkSnippet };
-  }, [activeFace, family.fonts, family.name]);
+    return activeFace ?? fonts.find((f) => f.weight === 400 && !isItalicFace(f)) ?? fonts[0];
+  }, [activeFace, family.fonts]);
 
-  if (!info.cdnUrl && !info.cssHref) return null;
+  const cdnUrl = typeof targetFace?.metadata?.cdnUrl === 'string' ? targetFace.metadata.cdnUrl : undefined;
+  const hasDownload = Boolean(
+    targetFace &&
+    (typeof targetFace.metadata?.downloadUrl === 'string' || typeof targetFace.metadata?.cdnUrl === 'string'),
+  );
+
+  const shareUrls = useMemo(
+    () =>
+      buildPublicShareUrls({
+        cdnUrl,
+        familyName: family.name,
+        fonts: family.fonts || [],
+        shareToken: share.enabled ? share.token : undefined,
+        ownerId: family.ownerId,
+      }),
+    [cdnUrl, family.fonts, family.name, family.ownerId, share.enabled, share.token],
+  );
+
+  if (!cdnUrl && !hasDownload) return null;
 
   const copy = async (value: string, label: string) => {
     const ok = await copyTextWithFallback(value);
@@ -50,16 +59,101 @@ export default function UseFontPanel({ family }: { family: FontFamily }) {
     else toast.error(`Could not copy ${label}`);
   };
 
+  const handleShareAction = async (action: ShareAction) => {
+    if (!user) {
+      toast.error('Sign in to manage sharing');
+      return;
+    }
+    setIsUpdatingShare(true);
+    try {
+      const next = await updateFamilyShare({
+        getIdToken: () => user.getIdToken(),
+        familyId: family.id,
+        action,
+      });
+      setShareOverride({ familyId: family.id, share: next });
+      if (action === 'enable') toast.success('Public CSS embed link enabled');
+      else if (action === 'rotate') toast.success('Share token rotated');
+      else toast.success('Public CSS embed link disabled');
+    } catch {
+      toast.error('Could not update sharing settings');
+    } finally {
+      setIsUpdatingShare(false);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!user || !targetFace) {
+      toast.error('Sign in to download original font');
+      return;
+    }
+    setIsDownloading(true);
+    try {
+      await downloadOriginalFont({
+        getIdToken: () => user.getIdToken(),
+        familyId: family.id,
+        fontId: targetFace.id,
+        filename: targetFace.filename,
+      });
+    } catch {
+      toast.error('Could not download original font');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
   return (
     <section className="mt-6 rule p-4 rounded-[var(--radius)]">
-      <div className="space-y-2">
-        {info.linkSnippet && <CopyRow label="CSS" value={info.linkSnippet} onCopy={(v) => void copy(v, 'CSS link')} />}
-        {info.cdnUrl && <CopyRow label="WOFF2" value={info.cdnUrl} onCopy={(v) => void copy(v, 'WOFF2 URL')} />}
-        {info.downloadUrl && (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs uppercase font-bold opacity-70">
+            {share.enabled ? 'Public CSS sharing: On' : 'Public CSS sharing: Off (Private)'}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="compact"
+              disabled={isUpdatingShare}
+              onClick={() => void handleShareAction(share.enabled ? 'disable' : 'enable')}
+            >
+              {share.enabled ? 'Disable sharing' : 'Enable public CSS link'}
+            </Button>
+            {share.enabled && (
+              <Button
+                type="button"
+                size="compact"
+                disabled={isUpdatingShare}
+                onClick={() => void handleShareAction('rotate')}
+              >
+                Rotate token
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {share.enabled && shareUrls.linkSnippet ? (
+          <div className="space-y-2">
+            <CopyRow label="CSS" value={shareUrls.linkSnippet} onCopy={(v) => void copy(v, 'CSS link')} />
+            {shareUrls.woff2Url && (
+              <CopyRow label="WOFF2" value={shareUrls.woff2Url} onCopy={(v) => void copy(v, 'WOFF2 URL')} />
+            )}
+          </div>
+        ) : (
+          <p className="text-xs opacity-65">
+            This family is private. Enable public CSS sharing to generate a revocable embed link.
+          </p>
+        )}
+
+        {hasDownload && (
           <div className="flex items-center pt-1">
-            <a href={info.downloadUrl} className="uppercase text-xs font-bold rule px-2.5 py-1.5 rounded-[var(--radius)] btn-ink">
-              Download original
-            </a>
+            <Button
+              type="button"
+              size="compact"
+              disabled={isDownloading}
+              onClick={() => void handleDownload()}
+            >
+              {isDownloading ? 'Downloading…' : 'Download original'}
+            </Button>
           </div>
         )}
       </div>

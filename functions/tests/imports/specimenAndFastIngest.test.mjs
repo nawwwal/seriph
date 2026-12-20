@@ -37,6 +37,8 @@ test("writePlannedAssets persists artifacts in parallel and rejects SHA-256 mism
   );
   assert.equal(persisted, 1);
   assert.equal(written[0]?.servedBytes.byteLength, bytes.byteLength);
+  assert.match(written[0]?.originalPath ?? "", /^d\/u1\/fam\//);
+  assert.match(written[0]?.servedPath ?? "", /^s\/u1\/fam\//);
 
   await assert.rejects(
     () =>

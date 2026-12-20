@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/lib/contexts/AuthContext';
 import { toast } from '@/lib/ui/toast';
 import type { FontFamily } from '@/models/font.models';
 import { copyTextWithFallback } from './typePlaygroundCopy';
 
 export default function FamilyFooter({ family }: { family: FontFamily }) {
+  const { user } = useAuth();
   const [isDownloading, setIsDownloading] = useState(false);
 
   const meta = family.metadata;
@@ -32,7 +34,7 @@ export default function FamilyFooter({ family }: { family: FontFamily }) {
     setIsDownloading(true);
     try {
       const { downloadFamilyZip } = await import('@/lib/utils/downloadFamilyZip');
-      const ok = await downloadFamilyZip(family);
+      const ok = await downloadFamilyZip(family, user ? () => user.getIdToken() : undefined);
       if (!ok) toast.error('Could not download ZIP');
     } catch {
       toast.error('Could not download ZIP');

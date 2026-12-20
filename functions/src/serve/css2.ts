@@ -40,15 +40,22 @@ function faceWeightExpr(face: FontFace, style: RequestedStyle): string {
 }
 
 /** Build one @font-face rule. */
-export function renderFontFace(familyName: string, face: FontFace, style: RequestedStyle, display: string): string {
+export function renderFontFace(
+  familyName: string,
+  face: FontFace,
+  style: RequestedStyle,
+  display: string,
+  transformUrl?: (url: string) => string,
+): string {
   const fontStyle = hasItalicAxis(face) ? (style.italic ? "italic" : "normal") : (face.italic ? "italic" : "normal");
+  const fontUrl = transformUrl ? transformUrl(face.woff2.url) : face.woff2.url;
   return [
     "@font-face {",
     `  font-family: '${escapeCss(familyName)}';`,
     `  font-style: ${fontStyle};`,
     `  font-weight: ${faceWeightExpr(face, style)};`,
     `  font-display: ${display};`,
-    `  src: url('${escapeCss(face.woff2.url)}') format('woff2');`,
+    `  src: url('${escapeCss(fontUrl)}') format('woff2');`,
     "}",
   ].join("\n");
 }
@@ -57,7 +64,8 @@ export function renderFontFace(familyName: string, face: FontFace, style: Reques
 export function buildCss2(
   requests: FamilyRequest[],
   display: string,
-  resolveFamily: (slug: string) => FontFamilyDoc | undefined
+  resolveFamily: (slug: string) => FontFamilyDoc | undefined,
+  transformUrl?: (url: string) => string,
 ): string {
   const blocks: string[] = [];
   const emitted = new Set<string>();
@@ -70,7 +78,7 @@ export function buildCss2(
       const key = `${family.slug}|${face.id}|${style.italic ? 1 : 0}|${Array.isArray(style.weight) ? style.weight.join("-") : style.weight}`;
       if (emitted.has(key)) continue;
       emitted.add(key);
-      blocks.push(renderFontFace(family.name, face, style, display));
+      blocks.push(renderFontFace(family.name, face, style, display, transformUrl));
     }
   }
   return blocks.join("\n");

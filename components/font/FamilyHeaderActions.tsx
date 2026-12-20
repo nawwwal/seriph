@@ -5,12 +5,14 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/Menu';
 import { buttonClassName } from '@/components/ui/buttonStyles';
+import { useAuth } from '@/lib/contexts/AuthContext';
 import { toast } from '@/lib/ui/toast';
 import { useFamilyDetailContext } from './FamilyDetailContext';
 import { copyTextWithFallback } from './typePlaygroundCopy';
 
 export default function FamilyHeaderActions() {
   const { state, actions } = useFamilyDetailContext();
+  const { user } = useAuth();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -18,7 +20,7 @@ export default function FamilyHeaderActions() {
     setIsDownloading(true);
     try {
       const { downloadFamilyZip } = await import('@/lib/utils/downloadFamilyZip');
-      const ok = await downloadFamilyZip(state.family);
+      const ok = await downloadFamilyZip(state.family, user ? () => user.getIdToken() : undefined);
       if (!ok) toast.error('Could not download ZIP');
     } catch {
       toast.error('Could not download ZIP');

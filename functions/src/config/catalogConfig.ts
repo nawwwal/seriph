@@ -36,6 +36,14 @@ export function validateStorageOwnerId(ownerId: string): string {
   return ownerId;
 }
 
+function safeSegment(value: string | number, field: string): string {
+  const segment = String(value ?? '').trim();
+  if (!segment || segment === '.' || segment === '..' || segment.includes('/') || segment.includes('\\')) {
+    throw new Error(`Invalid ${field} path segment`);
+  }
+  return segment;
+}
+
 /** Storage path for a served (web) artifact: s/<ownerId>/<slug>/<version>/<filename>.
  *  `version` is a cache-bust segment — a short content hash or numeric version. */
 export function servedPath(
@@ -45,7 +53,7 @@ export function servedPath(
   filename: string
 ): string {
   const safeOwnerId = validateStorageOwnerId(ownerId);
-  return `s/${safeOwnerId}/${slug}/${version}/${filename}`;
+  return `s/${safeOwnerId}/${safeSegment(slug, 'slug')}/${safeSegment(version, 'version')}/${safeSegment(filename, 'filename')}`;
 }
 
 /** Storage path for an original (download) artifact: d/<ownerId>/<slug>/<version>/<filename>. */
@@ -56,7 +64,7 @@ export function originalPath(
   filename: string
 ): string {
   const safeOwnerId = validateStorageOwnerId(ownerId);
-  return `d/${safeOwnerId}/${slug}/${version}/${filename}`;
+  return `d/${safeOwnerId}/${safeSegment(slug, 'slug')}/${safeSegment(version, 'version')}/${safeSegment(filename, 'filename')}`;
 }
 
 /** Build the full, stable CDN url for a storage path. */

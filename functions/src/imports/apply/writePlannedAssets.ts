@@ -32,8 +32,8 @@ async function persist(artifact: WrittenPlannedAsset, deps: WritePlannedAssetsDe
   if (deps.write) return deps.write(artifact);
   const bucket = deps.publicBucket ?? getStorage().bucket(publicBucketName());
   await Promise.all([
-    bucket.file(artifact.originalPath).save(artifact.bytes, { resumable: false, contentType: `font/${extension(artifact.format)}`, metadata: { cacheControl: "public, max-age=31536000, immutable" } }),
-    bucket.file(artifact.servedPath).save(artifact.servedBytes, { resumable: false, contentType: artifact.servedName.endsWith(".woff2") ? "font/woff2" : `font/${extension(artifact.format)}`, metadata: { cacheControl: "public, max-age=31536000, immutable" } }),
+    bucket.file(artifact.originalPath).save(artifact.bytes, { resumable: false, contentType: `font/${extension(artifact.format)}`, metadata: { cacheControl: "private, no-store" } }),
+    bucket.file(artifact.servedPath).save(artifact.servedBytes, { resumable: false, contentType: artifact.servedName.endsWith(".woff2") ? "font/woff2" : `font/${extension(artifact.format)}`, metadata: { cacheControl: "private, no-store" } }),
   ]);
 }
 

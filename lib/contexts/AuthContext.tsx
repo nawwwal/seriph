@@ -13,6 +13,7 @@ import { clearAccountSnapshots } from '@/lib/cache/persistentSnapshots';
 import { clearFamilyDetailNegativeCacheForUser } from '@/lib/cache/familyDetailNegativeCache';
 import { clearFamilyCacheForUser } from '@/lib/cache/familyCache';
 import { clearFamilyPreviewCacheForUser } from '@/lib/cache/familyPreviewCache';
+import { clearAuthenticatedFontCache } from '@/lib/fonts/authenticatedFontLoader';
 import { clearSearchIndexCache } from '@/lib/search/searchIndexCache';
 import { clearShelfFamilyCache } from '@/lib/shelf/familyPageCache';
 
@@ -56,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearFamilyDetailNegativeCacheForUser(user.uid);
       clearFamilyCacheForUser(user.uid);
       clearFamilyPreviewCacheForUser(user.uid);
+      clearAuthenticatedFontCache(user.uid);
       clearSearchIndexCache(user.uid);
       clearShelfFamilyCache(user.uid);
       try {

@@ -3,7 +3,7 @@ import { logger } from "firebase-functions";
 import { toWoff2, FontFormat } from "./transcode";
 import { servedPath, originalPath, publicBucketName } from "../config/catalogConfig";
 
-const IMMUTABLE = "public, max-age=31536000, immutable";
+const PRIVATE_CACHE = "private, no-store";
 const FONT_MIME_BY_FORMAT: Record<string, string> = {
   ttf: "font/ttf",
   otf: "font/otf",
@@ -24,7 +24,7 @@ export interface WrittenArtifacts {
 }
 
 /** Write the original (download) artifact and the web artifact (woff2, or the
- *  original under s/ when transcode is unavailable) to the public bucket. */
+ *  original under s/ when transcode is unavailable) to the private catalog bucket. */
 export async function writeArtifacts(params: {
   ownerId: string;
   slug: string;
@@ -45,7 +45,7 @@ export async function writeArtifacts(params: {
     bucket.file(origStoragePath).save(fileBuffer, {
       resumable: false,
       contentType: origContentType,
-      metadata: { cacheControl: IMMUTABLE },
+      metadata: { cacheControl: PRIVATE_CACHE },
     }),
     toWoff2(fileBuffer, format),
   ]);
@@ -55,7 +55,7 @@ export async function writeArtifacts(params: {
     await bucket.file(servedStoragePath).save(Buffer.from(woff2), {
       resumable: false,
       contentType: "font/woff2",
-      metadata: { cacheControl: IMMUTABLE },
+      metadata: { cacheControl: PRIVATE_CACHE },
     });
   } else {
     logger.warn(`[${logLabel}] woff2 transcode unavailable (${format}); serving original.`);
@@ -64,7 +64,7 @@ export async function writeArtifacts(params: {
     await bucket.file(servedStoragePath).save(fileBuffer, {
       resumable: false,
       contentType: origContentType,
-      metadata: { cacheControl: IMMUTABLE },
+      metadata: { cacheControl: PRIVATE_CACHE },
     });
   }
 
