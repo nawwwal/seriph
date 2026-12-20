@@ -85,7 +85,7 @@ export function planIngestedFont(parsed: any, originalFilename: string): IngestP
 export async function ingestFont(params: {
   fileBuffer: Buffer;
   originalFilename: string;
-  ownerId?: string;
+  ownerId: string;
   skipSummaryRebuild?: boolean;
 }): Promise<IngestResult | null> {
   const { fileBuffer, originalFilename, ownerId, skipSummaryRebuild } = params;

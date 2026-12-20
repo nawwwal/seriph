@@ -21,7 +21,9 @@ export interface WritePlannedAssetsDependencies {
 }
 
 const safe = (value: string, field: string): string => {
-  if (!value || value.includes("/")) throw new Error(`invalid ${field}`);
+  if (!value || value !== value.trim() || value.includes("/") || value.includes("\\") || value.includes("..") || value === ".") {
+    throw new Error(`invalid ${field}`);
+  }
   return value;
 };
 const extension = (format: string): string => format.replace(/^\./, "").toLowerCase();
@@ -60,12 +62,9 @@ export async function writePlannedAssets(input: {
       const woff2 = await toWoff2(bytes, asset.format as FontFormat);
       const servedName = woff2 ? `${safe(canonicalAssetId, "assetId")}.woff2` : originalName;
       const origPath = originalPath(ownerId, familySlug, asset.sha256, originalName);
-      const webPath = servedPath(ownerId, familySlug, asset.sha256, servedName);
+      const srvPath = servedPath(ownerId, familySlug, asset.sha256, servedName);
       const artifact: WrittenPlannedAsset = { ...asset, assetId: canonicalAssetId, bytes, servedBytes: woff2 ? Buffer.from(woff2) : bytes, source: claim, originalName, servedName,
-        originalPath: origPath,
-        servedPath: webPath,
-        originalUrl: cdnUrl(origPath),
-        servedUrl: cdnUrl(webPath) };
+        originalPath: origPath, servedPath: srvPath, originalUrl: cdnUrl(origPath), servedUrl: cdnUrl(srvPath) };
       await persist(artifact, deps);
       written[index] = artifact;
     }
