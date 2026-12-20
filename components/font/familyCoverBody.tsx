@@ -14,12 +14,14 @@ export default function FamilyCoverBody({
   styleCount,
   isVariable,
   classification,
+  inView = true,
   normalizeFont,
 }: {
   name: string;
   styleCount: number;
   isVariable?: boolean;
   classification: string;
+  inView?: boolean;
   normalizeFont: boolean;
 }) {
   const fontSizeAdjust = useSafeCoverFontNormalization(name, normalizeFont);
@@ -42,8 +44,10 @@ export default function FamilyCoverBody({
         <FittedSpecimenLine
           allowGrowth
           className="pb-[12px] text-6xl font-normal leading-none sm:text-7xl"
+          fontFamily={name}
           frameClassName="h-24"
           hiddenFromScreenReaders
+          inView={inView}
           minFill={0.18}
           onScaleChange={setSpecimenScale}
           targetFill={0.3}
@@ -52,14 +56,18 @@ export default function FamilyCoverBody({
         </FittedSpecimenLine>
         <FittedSpecimenLine
           className="text-2xl font-normal leading-snug"
+          fontFamily={name}
           frameClassName="h-10"
+          inView={inView}
           preferredScale={specimenScale}
         >
           {UPPERCASE_SAMPLE}
         </FittedSpecimenLine>
         <FittedSpecimenLine
           className="text-2xl font-normal leading-snug"
+          fontFamily={name}
           frameClassName="h-10"
+          inView={inView}
           preferredScale={specimenScale}
         >
           {LOWERCASE_SAMPLE}
