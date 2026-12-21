@@ -13,6 +13,7 @@ interface TypePlaygroundEditorProps {
   letterSpacing: string;
   lineHeight: string;
   fontVariationSettings?: string;
+  fontFeatureSettings?: string;
   familyId?: string;
 }
 
@@ -26,6 +27,7 @@ export default function TypePlaygroundEditor({
   letterSpacing,
   lineHeight,
   fontVariationSettings,
+  fontFeatureSettings,
 }: TypePlaygroundEditorProps) {
   const ctx = useOptionalFamilyDetail();
   const registerEditor = ctx?.actions.registerEditor;
@@ -45,6 +47,7 @@ export default function TypePlaygroundEditor({
     letterSpacing,
     lineHeight,
     fontVariationSettings,
+    fontFeatureSettings,
     direction: 'ltr',
     unicodeBidi: 'plaintext',
   };
