@@ -21,9 +21,16 @@ interface SlidersProps {
   axes: VariableAxis[];
   onPatch: (patch: Partial<FacePlaygroundState>) => void;
   onAxisChange: (tag: string, value: number) => void;
+  hideFontSize?: boolean;
 }
 
-export default function TypePlaygroundSliders({ state, axes, onPatch, onAxisChange }: SlidersProps) {
+export default function TypePlaygroundSliders({
+  state,
+  axes,
+  onPatch,
+  onAxisChange,
+  hideFontSize = false,
+}: SlidersProps) {
   const spacingRange = LETTER_SPACING_RANGES[state.letterSpacingMode];
   const setSpacingMode = (mode: LetterSpacingMode) =>
     onPatch({
@@ -42,11 +49,13 @@ export default function TypePlaygroundSliders({ state, axes, onPatch, onAxisChan
 
   return (
     <div className="mt-6 grid grid-cols-1 items-end gap-x-6 gap-y-5 md:grid-cols-2">
-      <TypePlaygroundRange
-        id="playground-font-size" label="Font size" {...FONT_SIZE_RANGE}
-        value={state.fontSize} unit="px" ariaValueText={`${state.fontSize} pixels`}
-        onChange={(fontSize) => onPatch({ fontSize: clampFontSize(fontSize) })}
-      />
+      {!hideFontSize && (
+        <TypePlaygroundRange
+          id="playground-font-size" label="Font size" {...FONT_SIZE_RANGE}
+          value={state.fontSize} unit="px" ariaValueText={`${state.fontSize} pixels`}
+          onChange={(fontSize) => onPatch({ fontSize: clampFontSize(fontSize) })}
+        />
+      )}
       <TypePlaygroundRange
         id="playground-letter-spacing"
         label="Letter spacing"

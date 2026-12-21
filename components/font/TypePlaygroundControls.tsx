@@ -9,6 +9,7 @@ interface TypePlaygroundControlsProps {
   axes: VariableAxis[];
   onPatch: (patch: Partial<FacePlaygroundState>) => void;
   onAxisChange: (tag: string, value: number) => void;
+  hideFontSize?: boolean;
 }
 
 /** Size / tracking / leading / axis sliders. Reset + Copy live next to style. */
@@ -17,6 +18,7 @@ export default function TypePlaygroundControls({
   axes,
   onPatch,
   onAxisChange,
+  hideFontSize = false,
 }: TypePlaygroundControlsProps) {
   return (
     <TypePlaygroundSliders
@@ -24,6 +26,7 @@ export default function TypePlaygroundControls({
       axes={axes}
       onPatch={onPatch}
       onAxisChange={onAxisChange}
+      hideFontSize={hideFontSize}
     />
   );
 }

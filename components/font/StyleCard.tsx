@@ -9,9 +9,10 @@ interface StyleCardProps {
   subfamilyName: string;
   variants: FontVariant[];
   familyName: string;
+  previewText?: string;
 }
 
-export default function StyleCard({ subfamilyName, variants, familyName }: StyleCardProps) {
+export default function StyleCard({ subfamilyName, variants, familyName, previewText }: StyleCardProps) {
   const ctx = useOptionalFamilyDetail();
   const primaryVariant = variants[0];
   if (!primaryVariant) return null;
@@ -20,6 +21,8 @@ export default function StyleCard({ subfamilyName, variants, familyName }: Style
   const isVariable = variants.some((v) => v.isVariable);
   const cssFamily = quoteCssFontFamily(familyName);
   const isActive = ctx?.state.selectedFace?.id === primaryVariant.id;
+  const faceStyle = { fontFamily: cssFamily, fontWeight: weight, fontStyle: isItalic ? 'italic' : 'normal' } as const;
+  const phrase = previewText?.trim();
 
   const activate = () => {
     if (!ctx) return;
@@ -45,14 +48,22 @@ export default function StyleCard({ subfamilyName, variants, familyName }: Style
         )}
       </div>
       <div className="px-4 pb-4">
-        <div className="text-5xl leading-tight" style={{ fontFamily: cssFamily, fontWeight: weight, fontStyle: isItalic ? 'italic' : 'normal' }}>
-          Aa
-        </div>
-        <div className="mt-2 text-lg" style={{ fontFamily: cssFamily, fontWeight: weight, fontStyle: isItalic ? 'italic' : 'normal' }}>
-          ABCDEFGHIJKLM
-          <br />
-          abcdefghijklm
-        </div>
+        {phrase ? (
+          <div className="min-h-[5.5rem] text-2xl leading-snug line-clamp-3 [overflow-wrap:anywhere]" style={faceStyle}>
+            {phrase}
+          </div>
+        ) : (
+          <>
+            <div className="text-5xl leading-tight" style={faceStyle}>
+              Aa
+            </div>
+            <div className="mt-2 text-lg" style={faceStyle}>
+              ABCDEFGHIJKLM
+              <br />
+              abcdefghijklm
+            </div>
+          </>
+        )}
       </div>
     </button>
   );
