@@ -2,6 +2,7 @@
 
 import { startTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import CatalogPreviewBar from '@/components/catalog/CatalogPreviewBar';
 import { CatalogSortSelect } from '@/components/filters/CatalogSortSelect';
 import { FilterBar, type ActiveFilterPill } from '@/components/filters/FilterPrimitives';
 import AppShell from '@/components/layout/AppShell';
@@ -9,6 +10,7 @@ import SearchFilterPanel from '@/components/search/SearchFilterPanel';
 import SearchResultCard from '@/components/search/SearchResultCard';
 import { Button } from '@/components/ui/Button';
 import { TextInput } from '@/components/ui/TextInput';
+import { useCatalogPreview } from '@/lib/contexts/CatalogPreviewContext';
 import { useFontSearch } from '@/lib/hooks/useFontSearch';
 import { SEARCH_SORT_OPTIONS, type CatalogSort } from '@/lib/search/catalogSort';
 import { emptySearchFilters, STYLE_RANGE_LABELS } from '@/lib/search/searchFilters';
@@ -18,6 +20,7 @@ import type { SearchFilters } from '@/models/search.models';
 
 export default function SearchWorkspace() {
   const router = useRouter();
+  const { viewMode } = useCatalogPreview();
   const {
     q,
     urlQuery,
@@ -90,6 +93,7 @@ export default function SearchWorkspace() {
           </div>
         </div>
         <FilterBar.ActivePills pills={activePills} onReset={() => onFiltersChange(emptySearchFilters)} />
+        <CatalogPreviewBar className="mt-4" />
         {error && results.length === 0 && <p className="mt-4 text-sm text-[var(--danger)]">{error}</p>}
         {semanticError && results.length > 0 && (
           <p className="mt-3 text-xs font-bold uppercase opacity-65">Showing exact matches · AI ranking unavailable</p>
@@ -97,8 +101,14 @@ export default function SearchWorkspace() {
         <p className="mt-5 text-xs uppercase tracking-wide opacity-60">
           {resultPresentation === 'suggestions' ? 'Related' : `${results.length < resultCount ? `${results.length} of ` : ''}${resultCount}`}{refining ? ' · refining' : ''}
         </p>
-        <div className="mt-4 grid grid-cols-1 grid-poster-gap auto-rows-fr content-start @min-[34rem]:grid-cols-2 @min-[54rem]:grid-cols-3 @min-[74rem]:grid-cols-4">
-          {results.map((r) => <SearchResultCard key={r.slug || r.id} r={r} />)}
+        <div
+          className={
+            viewMode === 'list'
+              ? 'mt-4 flex flex-col gap-3'
+              : 'mt-4 grid grid-cols-1 grid-poster-gap auto-rows-fr content-start @min-[34rem]:grid-cols-2 @min-[54rem]:grid-cols-3 @min-[74rem]:grid-cols-4'
+          }
+        >
+          {results.map((r) => <SearchResultCard key={r.slug || r.id} r={r} mode={viewMode} />)}
         </div>
         {hasMore && (
           <div className="mt-6 flex justify-center">

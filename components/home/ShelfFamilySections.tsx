@@ -3,14 +3,15 @@
 import { useMemo, type ReactNode } from 'react';
 import { FontFamily } from '@/models/font.models';
 import type { ShelfFamily } from '@/models/shelf.models';
+import type { CatalogViewMode } from '@/lib/catalog/catalogPreviewStorage';
 import type { ShelfSelectionState } from '@/lib/shelf/selectionState';
 import { groupShelfFamilies, type ShelfFamilyGroup } from '@/lib/shelf/groupShelfFamilies';
 import ShelfFamilyGrid from './ShelfFamilyGrid';
-import { SHELF_GRID_CLASS } from './shelfGrid';
+import { SHELF_GRID_CLASS, SHELF_LIST_CLASS } from './shelfGrid';
 
 interface ShelfFamilySectionsProps {
   families: Array<FontFamily | ShelfFamily>;
-  shelfMode: 'spines' | 'covers';
+  shelfMode: CatalogViewMode;
   coverSeed: number;
   isRefreshing: boolean;
   flatGrid?: boolean;
@@ -34,17 +35,19 @@ export function renderShelfFamilyGroups({
   onOpenContextMenu,
   tail,
 }: ShelfFamilyGroupProps) {
+  const containerClass = shelfMode === 'list' ? SHELF_LIST_CLASS : SHELF_GRID_CLASS;
+
   if (groups.length === 0) {
     return tail ? [(
       <section key="loading" aria-label="Loading families">
-        <div className={SHELF_GRID_CLASS}>{tail}</div>
+        <div className={containerClass}>{tail}</div>
       </section>
     )] : [];
   }
 
   return groups.map((group, index) => (
     <section key={group.key} aria-label={group.label} className="mb-6 last:mb-0">
-      <div className={SHELF_GRID_CLASS}>
+      <div className={containerClass}>
         <ShelfFamilyGrid
           families={group.families}
           shelfMode={shelfMode}

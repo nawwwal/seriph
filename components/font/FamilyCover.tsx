@@ -8,6 +8,7 @@ import { Check } from 'lucide-react';
 import { useRegisterFamilyFonts } from '@/lib/hooks/useRegisterFamilyFonts';
 import { useFamilyRoutePrefetch } from '@/lib/hooks/useFamilyRoutePrefetch';
 import { useInViewport } from '@/lib/hooks/useInViewport';
+import { useCatalogPreview, type CatalogViewMode } from '@/lib/contexts/CatalogPreviewContext';
 import { familyCoverLinkHandlers } from './familyCoverLinkProps';
 import FamilyCoverBody from './familyCoverBody';
 import { isFullFamily, toShelfFamily, useRegisterShelfFace } from './FamilyCoverArt';
@@ -16,7 +17,7 @@ const PREVIEW_FONT_ROOT_MARGIN = '1800px';
 
 interface FamilyCoverProps {
   family: FontFamily | ShelfFamily;
-  mode: 'spines' | 'covers';
+  mode: CatalogViewMode;
   coverSeed?: number;
   isSelectionMode?: boolean;
   isSelected?: boolean;
@@ -26,9 +27,10 @@ interface FamilyCoverProps {
 }
 
 function FamilyCover({
-  family, isSelectionMode = false, isSelected = false,
+  family, mode, isSelectionMode = false, isSelected = false,
   onToggleSelected, onOpenContextMenu, footer,
 }: FamilyCoverProps) {
+  const { previewText, previewSize } = useCatalogPreview();
   const { ref, inView } = useInViewport<HTMLAnchorElement>(PREVIEW_FONT_ROOT_MARGIN);
   useRegisterFamilyFonts(isFullFamily(family) ? family : null, {
     enabled: inView, representativeOnly: true,
@@ -67,6 +69,9 @@ function FamilyCover({
         styleCount={styleCount}
         isVariable={isVariable}
         classification={family.classification}
+        mode={mode}
+        previewText={previewText}
+        previewSize={previewSize}
         inView={inView}
         normalizeFont={inView}
       />

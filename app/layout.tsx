@@ -7,6 +7,7 @@ import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import AppFrame from '@/components/layout/AppFrame';
 import { SeriphToastRegion } from '@/components/ui/ToastRegion';
 import { AuthProvider } from '@/lib/contexts/AuthContext';
+import { CatalogPreviewProvider } from '@/lib/contexts/CatalogPreviewContext';
 import { UploadProvider } from '@/lib/contexts/UploadContext';
 import ImportOverlay from '@/components/upload/ImportOverlay';
 import FirebasePerformance from '@/components/monitoring/FirebasePerformance';
@@ -61,7 +62,9 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <UploadProvider>
-              <AppFrame>{children}</AppFrame>
+              <CatalogPreviewProvider>
+                <AppFrame>{children}</AppFrame>
+              </CatalogPreviewProvider>
               {isDevelopment && <DevOverlays />}
               <ImportOverlay />
               <SeriphToastRegion />

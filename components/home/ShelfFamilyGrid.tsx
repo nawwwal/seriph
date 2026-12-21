@@ -5,13 +5,14 @@ import { useReducedMotion } from 'framer-motion';
 import FamilyCover from '@/components/font/FamilyCover';
 import { FontFamily } from '@/models/font.models';
 import type { ShelfFamily } from '@/models/shelf.models';
+import type { CatalogViewMode } from '@/lib/catalog/catalogPreviewStorage';
 import type { ShelfSelectionState } from '@/lib/shelf/selectionState';
 
 type FamilyMotionTokens = Map<string, string>;
 
 interface ShelfFamilyGridProps {
   families: Array<FontFamily | ShelfFamily>;
-  shelfMode: 'spines' | 'covers';
+  shelfMode: CatalogViewMode;
   coverSeed: number;
   isRefreshing: boolean;
   selectionState: ShelfSelectionState;
@@ -31,7 +32,7 @@ function FamilyCard({
 }: {
   family: FontFamily | ShelfFamily;
   className: string;
-  shelfMode: 'spines' | 'covers';
+  shelfMode: CatalogViewMode;
   coverSeed: number;
   isSelectionMode: boolean;
   isSelected: boolean;

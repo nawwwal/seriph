@@ -4,6 +4,7 @@ import { FontFamily } from '@/models/font.models';
 import type { ShelfFamily } from '@/models/shelf.models';
 import { useCallback, useEffect, useState } from 'react';
 import { useInViewport } from '@/lib/hooks/useInViewport';
+import type { CatalogViewMode } from '@/lib/catalog/catalogPreviewStorage';
 import type { ShelfSelectionState } from '@/lib/shelf/selectionState';
 import { Button } from '@/components/ui/Button';
 import FamilyContextMenu from './FamilyContextMenu';
@@ -15,7 +16,7 @@ const PREFETCH_ROOT_MARGIN = '2800px 0px';
 
 interface ShelfStateProps {
   families: Array<FontFamily | ShelfFamily>;
-  shelfMode: 'spines' | 'covers';
+  shelfMode: CatalogViewMode;
   flatGrid?: boolean;
   coverSeed?: number;
   hasMore?: boolean;

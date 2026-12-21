@@ -4,6 +4,7 @@ import ShelfSkeleton from '@/components/home/ShelfSkeleton';
 import ShelfState from '@/components/home/ShelfState';
 import WelcomeState from '@/components/home/WelcomeState';
 import MergeSuggestionsBar from '@/components/home/MergeSuggestionsBar';
+import { useCatalogPreview } from '@/lib/contexts/CatalogPreviewContext';
 import type { FamilyMergeSuggestion } from '@/lib/api/mergeSuggestions';
 import type { useInfiniteFamilies } from '@/lib/hooks/useInfiniteFamilies';
 import type { useShelfMutations } from '@/lib/hooks/useShelfMutations';
@@ -47,6 +48,7 @@ export default function HomePageShelfContent({
   showShelfSkeleton,
   onImport,
 }: HomePageShelfContentProps) {
+  const { viewMode } = useCatalogPreview();
   if (showShelfSkeleton) return <ShelfSkeleton />;
   if (isEmpty) return <WelcomeState onImport={onImport} />;
 
@@ -59,7 +61,7 @@ export default function HomePageShelfContent({
       />
       <ShelfState
         families={families}
-        shelfMode="covers"
+        shelfMode={viewMode}
         flatGrid={flatGrid}
         hasMore={hasMore}
         isLoadingMore={isLoadingMore}
