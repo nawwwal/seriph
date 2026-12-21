@@ -20,10 +20,22 @@ export function quantizeMrlVector(vector: readonly number[] | null | undefined, 
 
 export function cosineInt8(a: Int8Array | undefined, b: Int8Array | undefined): number {
   if (!a || !b) return 0;
-  const len = Math.min(a.length, b.length);
+  const len = a.length < b.length ? a.length : b.length;
   if (len === 0) return 0;
-  let dot = 0;
-  for (let i = 0; i < len; i++) dot += a[i]! * b[i]!;
+  let d0 = 0;
+  let d1 = 0;
+  let d2 = 0;
+  let d3 = 0;
+  let i = 0;
+  const limit = len & ~3;
+  for (; i < limit; i += 4) {
+    d0 = (d0 + a[i]! * b[i]!) | 0;
+    d1 = (d1 + a[i + 1]! * b[i + 1]!) | 0;
+    d2 = (d2 + a[i + 2]! * b[i + 2]!) | 0;
+    d3 = (d3 + a[i + 3]! * b[i + 3]!) | 0;
+  }
+  let dot = (d0 + d1 + d2 + d3) | 0;
+  for (; i < len; i++) dot = (dot + a[i]! * b[i]!) | 0;
   const cosine = dot / (127 * 127);
   return cosine > 0 ? (cosine > 1 ? 1 : cosine) : 0;
 }
