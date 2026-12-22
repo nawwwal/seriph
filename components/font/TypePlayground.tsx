@@ -12,10 +12,12 @@ import TypePlaygroundEditor from './TypePlaygroundEditor';
 import TypePlaygroundPairing, { type PairingActionsHandle } from './TypePlaygroundPairing';
 import TypePlaygroundStyleSelect from './TypePlaygroundStyleSelect';
 import TypePlaygroundWaterfall from './TypePlaygroundWaterfall';
+import { toggleOpenTypeFeatureValue } from './openTypeFeatures';
 import { copyTextWithFallback } from './typePlaygroundCopy';
 import { useTypePlayground } from './typePlaygroundHooks';
 import {
   PLAYGROUND_MODE_OPTIONS,
+  buildFeatureSettings,
   buildVariationSettings,
   isItalicFace,
   serializePlaygroundCss,
@@ -48,6 +50,7 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
   if (!selectedFace || !faceState) return null;
 
   const variations = buildVariationSettings(axes, faceState.axisValues);
+  const featureSettings = buildFeatureSettings(selectedFace.metadata?.openTypeFeatures, faceState.featureValues);
   const cssFamily = quoteCssFontFamily(
     axes.length ? pg.variableFamily : pg.fixedRegistration?.cssFamily ?? family.name,
   );
@@ -56,7 +59,15 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
   const fontStyle: 'normal' | 'italic' = dynamicItal || isItalicFace(selectedFace) ? 'italic' : 'normal';
   const letterSpacing = letterSpacingCss(faceState.letterSpacingValue, faceState.letterSpacingMode);
   const lineHeight = lineHeightCss(faceState.lineHeightValue, faceState.lineHeightMode);
-  const sharedFace = { fontFamily: cssFamily, fontWeight, fontStyle, letterSpacing, lineHeight, fontVariationSettings: variations };
+  const sharedFace = {
+    fontFamily: cssFamily,
+    fontWeight,
+    fontStyle,
+    letterSpacing,
+    lineHeight,
+    fontVariationSettings: variations,
+    fontFeatureSettings: featureSettings,
+  };
 
   const handleTextChange = (text: string) => {
     pg.patchFace({ text });
@@ -85,7 +96,6 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
           <TypePlaygroundActions onReset={handleReset} onCopy={() => void copyCss()} />
         </div>
       </div>
-
       {mode === 'single' && (
         <TypePlaygroundEditor value={faceState.text} onChange={handleTextChange} fontSize={faceState.fontSize} familyId={family.id} {...sharedFace} />
       )}
@@ -111,9 +121,13 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
             <TypePlaygroundControls
               state={faceState}
               axes={axes}
+              openTypeFeatures={selectedFace.metadata?.openTypeFeatures}
               hideFontSize={mode === 'waterfall'}
               onPatch={pg.patchFace}
               onAxisChange={(tag, value) => pg.patchFace({ axisValues: { ...faceState.axisValues, [tag]: value } })}
+              onFeatureToggle={(tag, enabled) => pg.patchFace({
+                featureValues: toggleOpenTypeFeatureValue(faceState.featureValues, tag, enabled),
+              })}
             />
           </div>
         </section>

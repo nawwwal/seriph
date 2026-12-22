@@ -3,6 +3,7 @@ import type { FontFamilyDoc } from "../models/catalog.models";
 import { FAMILIES_COLLECTION } from "../storage/familyStore";
 import { SEARCH_RESULT_FIELDS } from "./searchLanes";
 import { isSearchableStatus } from "./searchFilters";
+import { computeFamilyLexicalMetadata, type FamilyLexicalMetadata } from "./lexicalMetadata";
 import { asNumberVector } from "./vectorValue";
 import { quantizeMrlVector } from "./vectorMath";
 
@@ -13,6 +14,35 @@ export interface IndexedFamilyEntry {
   imageVec?: Int8Array;
   moodVec?: Int8Array;
   useCaseVec?: Int8Array;
+  normalizedName?: string;
+  tokenSet?: ReadonlySet<string>;
+  hasSansToken?: boolean;
+  canonicalClass?: string | null;
+  normalizedClass?: string;
+  filterClass?: string;
+}
+
+export function ensureEntryLexicalMetadata(entry: IndexedFamilyEntry): FamilyLexicalMetadata {
+  if (
+    entry.normalizedName !== undefined &&
+    entry.tokenSet !== undefined &&
+    entry.hasSansToken !== undefined &&
+    entry.canonicalClass !== undefined &&
+    entry.normalizedClass !== undefined &&
+    entry.filterClass !== undefined
+  ) {
+    return entry as FamilyLexicalMetadata;
+  }
+  const meta = computeFamilyLexicalMetadata(entry.family);
+  if (Object.isExtensible(entry)) {
+    entry.normalizedName = meta.normalizedName;
+    entry.tokenSet = meta.tokenSet;
+    entry.hasSansToken = meta.hasSansToken;
+    entry.canonicalClass = meta.canonicalClass;
+    entry.normalizedClass = meta.normalizedClass;
+    entry.filterClass = meta.filterClass;
+  }
+  return meta;
 }
 
 interface OwnerCatalogCache {
@@ -37,6 +67,7 @@ function toEntry(id: string, data: Record<string, unknown>): IndexedFamilyEntry 
     imageVec: quantizeMrlVector(asNumberVector(image_vec)),
     moodVec: quantizeMrlVector(asNumberVector(mood_vec)),
     useCaseVec: quantizeMrlVector(asNumberVector(use_case_vec)),
+    ...computeFamilyLexicalMetadata(family),
   };
 }
 

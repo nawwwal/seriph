@@ -13,6 +13,7 @@ interface TypePlaygroundWaterfallProps {
   letterSpacing: string;
   lineHeight: string;
   fontVariationSettings?: string;
+  fontFeatureSettings?: string;
 }
 
 export default function TypePlaygroundWaterfall({
@@ -24,6 +25,7 @@ export default function TypePlaygroundWaterfall({
   letterSpacing,
   lineHeight,
   fontVariationSettings,
+  fontFeatureSettings,
 }: TypePlaygroundWaterfallProps) {
   const ctx = useOptionalFamilyDetail();
   const registerEditor = ctx?.actions.registerEditor;
@@ -42,6 +44,7 @@ export default function TypePlaygroundWaterfall({
     letterSpacing,
     lineHeight,
     fontVariationSettings,
+    fontFeatureSettings,
     direction: 'ltr',
     unicodeBidi: 'plaintext',
   };

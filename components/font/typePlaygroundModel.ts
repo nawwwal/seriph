@@ -1,5 +1,6 @@
 import type { Font, VariableAxis } from '@/models/font.models';
 import { quoteCssFontFamily } from '@/lib/utils/cssFont';
+import { getUserFacingOpenTypeFeatures } from './openTypeFeatures';
 import { isItalicFace, type FacePlaygroundState } from './typePlaygroundState';
 import {
   FONT_SIZE_RANGE,
@@ -56,6 +57,22 @@ export function buildVariationSettings(
   return axes.map((axis) => `'${axis.tag}' ${values[axis.tag] ?? axis.defaultValue}`).join(', ');
 }
 
+export function buildFeatureSettings(
+  availableTags: readonly string[] | undefined,
+  values: Record<string, boolean> | undefined,
+): string | undefined {
+  if (!availableTags?.length || !values) return undefined;
+  const overrides: Array<[string, number]> = [];
+  for (const feature of getUserFacingOpenTypeFeatures(availableTags)) {
+    const override = values[feature.tag];
+    if (typeof override !== 'boolean' || override === feature.defaultOn) continue;
+    overrides.push([feature.tag, override ? 1 : 0]);
+  }
+  if (overrides.length === 0) return undefined;
+  overrides.sort(([a], [b]) => a.localeCompare(b));
+  return overrides.map(([tag, value]) => `'${tag}' ${value}`).join(', ');
+}
+
 export function serializePlaygroundCss({
   familyName,
   face,
@@ -80,6 +97,8 @@ export function serializePlaygroundCss({
   ];
   const variations = buildVariationSettings(axes, state.axisValues);
   if (variations) declarations.push(`font-variation-settings: ${variations};`);
+  const features = buildFeatureSettings(face.metadata?.openTypeFeatures, state.featureValues);
+  if (features) declarations.push(`font-feature-settings: ${features};`);
   return declarations.join('\n');
 }
 

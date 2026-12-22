@@ -17,6 +17,7 @@ export interface PairingSlotStyle {
   letterSpacing: string;
   lineHeight: string;
   fontVariationSettings?: string;
+  fontFeatureSettings?: string;
 }
 
 interface TypePlaygroundPairingCanvasProps {
@@ -36,6 +37,7 @@ function buildTextStyle(slot: PairingSlotStyle, fontSize: number, fallbackLineHe
     letterSpacing: slot.letterSpacing,
     lineHeight: fallbackLineHeight ?? slot.lineHeight,
     fontVariationSettings: slot.fontVariationSettings,
+    fontFeatureSettings: slot.fontFeatureSettings,
     direction: 'ltr',
     unicodeBidi: 'plaintext',
   };

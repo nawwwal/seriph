@@ -1,46 +1,36 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { buildBodyDepthVariants } from '@/lib/motion/buildBodyDepthVariants';
+import { useMemo, type CSSProperties, type ReactNode } from 'react';
+import { buildBodyDepthMotion } from '@/lib/motion/buildBodyDepthVariants';
+import { usePrefersReducedMotion } from '@/lib/motion/usePrefersReducedMotion';
 import { useWorkspaceNav } from '@/components/motion/WorkspaceNavContext';
 import { useShellMotionParams } from '@/components/motion/ShellMotionParamsContext';
+import { cn } from '@/lib/utils/cn';
 
 /**
  * Enter-only body depth (single route tree — no exit stack / no ghost catalogue).
  */
 export function MotionBody({ children }: { children: ReactNode }) {
-  const reduce = useReducedMotion();
+  const reduce = usePrefersReducedMotion();
   const nav = useWorkspaceNav();
   const params = useShellMotionParams();
 
-  const variants = useMemo(
+  const bodyMotion = useMemo(
     () =>
-      buildBodyDepthVariants(
-        {
-          awayZ: params.depth.awayZ,
-          nearZ: params.depth.nearZ,
-          scaleAway: params.depth.scaleAway,
-          scaleNear: params.depth.scaleNear,
-        },
-        {
-          exitMs: params.timing.exitMs,
-          enterMs: params.timing.enterMs,
-          enterDelayMs: params.timing.enterDelayMs,
-        },
-      ),
+      buildBodyDepthMotion(nav, {
+        exitMs: params.timing.exitMs,
+        enterMs: params.timing.enterMs,
+        enterDelayMs: params.timing.enterDelayMs,
+      }),
     [
-      params.depth.awayZ,
-      params.depth.nearZ,
-      params.depth.scaleAway,
-      params.depth.scaleNear,
+      nav,
       params.timing.exitMs,
       params.timing.enterMs,
       params.timing.enterDelayMs,
     ],
   );
 
-  if (reduce || nav === 'cross') {
+  if (reduce || !bodyMotion) {
     return (
       <div className="h-full min-h-0 min-w-0 w-full max-w-full overflow-auto">
         {children}
@@ -49,15 +39,15 @@ export function MotionBody({ children }: { children: ReactNode }) {
   }
 
   return (
-    <motion.div
-      className="h-full min-h-0 min-w-0 w-full max-w-full overflow-auto"
-      custom={nav}
-      variants={variants}
-      initial="initial"
-      animate="animate"
+    <div
+      className={cn(
+        'h-full min-h-0 min-w-0 w-full max-w-full overflow-auto',
+        bodyMotion.className,
+      )}
+      style={bodyMotion.style}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -74,23 +64,27 @@ export function MotionSlot({
   children: ReactNode;
   delayEnter?: boolean;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = usePrefersReducedMotion();
   const params = useShellMotionParams();
   if (!show) return null;
-  const enter = {
-    duration: Math.min(0.18, params.timing.enterMs / 1000),
-    delay: delayEnter ? params.timing.actionsDelayMs / 1000 : 0,
-    ease: [0.23, 1, 0.32, 1] as [number, number, number, number],
-  };
+
+  const duration = Math.min(0.18, params.timing.enterMs / 1000);
+  const delay = delayEnter ? params.timing.actionsDelayMs / 1000 : 0;
+
   return (
-    <motion.div
+    <div
       key={id}
-      className={className}
-      initial={reduce ? false : { opacity: 0, transform: 'translateY(4px)' }}
-      animate={{ opacity: 1, transform: 'translateY(0px)' }}
-      transition={reduce ? { duration: 0 } : enter}
+      className={cn(className, !reduce && 'shell-slot-enter')}
+      style={
+        !reduce
+          ? ({
+              '--shell-slot-duration': `${duration}s`,
+              '--shell-slot-delay': `${delay}s`,
+            } as CSSProperties)
+          : undefined
+      }
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

@@ -1,13 +1,8 @@
 'use client';
 
-import { motion, useReducedMotion } from 'framer-motion';
-import { LAYOUT, MOVE } from '@/lib/motion/catalogDetailStoryboard';
-
 type SeriphLogoProps = {
   className?: string;
   label?: string;
-  /** Shared catalogue↔detail morph (default on). */
-  shared?: boolean;
   compact?: boolean;
   move?: { duration: number; ease?: [number, number, number, number] };
 };
@@ -15,15 +10,10 @@ type SeriphLogoProps = {
 export default function SeriphLogo({
   className,
   label,
-  shared = false,
-  move,
 }: SeriphLogoProps) {
-  const reduce = useReducedMotion();
-  const transition = reduce ? { duration: 0 } : (move ?? MOVE);
-
-  const mark = (
+  return (
     <span
-      className={`inline-flex items-center leading-none ${shared ? 'w-full' : (className ?? '')}`}
+      className={`inline-flex items-center leading-none ${className ?? ''}`}
       role={label ? 'img' : undefined}
       aria-label={label}
     >
@@ -45,18 +35,5 @@ export default function SeriphLogo({
       />
       {label ? <span className="sr-only">{label}</span> : null}
     </span>
-  );
-
-  if (!shared) return mark;
-
-  return (
-    <motion.span
-      layout
-      layoutId={LAYOUT.logo}
-      className={`inline-flex leading-none ${className ?? ''}`}
-      transition={transition}
-    >
-      {mark}
-    </motion.span>
   );
 }

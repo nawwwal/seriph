@@ -1,4 +1,4 @@
-import type { Variants } from 'framer-motion';
+import type { CSSProperties } from 'react';
 import type { WorkspaceNav } from '@/lib/motion/workspaceNavDirection';
 
 export type DepthDialValues = {
@@ -14,33 +14,27 @@ export type TimingDialValues = {
   enterDelayMs: number;
 };
 
-const easeOut = [0.23, 1, 0.32, 1] as const;
+export type BodyDepthMotion = {
+  className: string;
+  style: CSSProperties;
+};
 
-/** Build GPU-only vertical enter/exit variants (no 3D perspective/reflow). */
-export function buildBodyDepthVariants(
-  _depth: DepthDialValues,
+/** Build GPU-only vertical enter CSS metadata (no 3D perspective/reflow). */
+export function buildBodyDepthMotion(
+  nav: WorkspaceNav,
   timing: TimingDialValues,
-): Variants {
+): BodyDepthMotion | null {
+  if (nav === 'cross') return null;
+
   const enterSec = Math.min(0.2, (timing.enterMs || 160) / 1000);
-  const exitSec = Math.min(0.16, (timing.exitMs || 140) / 1000);
-  const tEnter = { duration: enterSec, delay: timing.enterDelayMs / 1000, ease: easeOut };
-  const tExit = { duration: exitSec, ease: easeOut };
+  const delaySec = Math.max(0, timing.enterDelayMs / 1000);
+  const className = nav === 'forward' ? 'shell-body-enter-forward' : 'shell-body-enter-back';
 
   return {
-    initial: (nav: WorkspaceNav) => {
-      if (nav === 'forward') return { opacity: 0, transform: 'translateY(6px)' };
-      if (nav === 'back') return { opacity: 0, transform: 'translateY(-4px)' };
-      return { opacity: 1, transform: 'translateY(0px)' };
-    },
-    animate: {
-      opacity: 1,
-      transform: 'translateY(0px)',
-      transition: tEnter,
-    },
-    exit: (nav: WorkspaceNav) => ({
-      opacity: 0,
-      transform: nav === 'back' ? 'translateY(4px)' : 'translateY(0px)',
-      transition: tExit,
-    }),
+    className,
+    style: {
+      '--shell-body-duration': `${enterSec}s`,
+      '--shell-body-delay': `${delaySec}s`,
+    } as CSSProperties,
   };
 }

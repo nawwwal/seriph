@@ -1,0 +1,109 @@
+/**
+ * GPU-composited shell and theme trigger animations (replaces framer-motion).
+ */
+
+@keyframes shell-rail-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.shell-rail-enter {
+  animation: shell-rail-in var(--shell-rail-duration, 160ms) cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@keyframes shell-body-forward-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shell-body-back-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.shell-body-enter-forward {
+  animation: shell-body-forward-in var(--shell-body-duration, 160ms) cubic-bezier(0.23, 1, 0.32, 1) var(--shell-body-delay, 0ms) both;
+}
+
+.shell-body-enter-back {
+  animation: shell-body-back-in var(--shell-body-duration, 160ms) cubic-bezier(0.23, 1, 0.32, 1) var(--shell-body-delay, 0ms) both;
+}
+
+@keyframes shell-slot-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.shell-slot-enter {
+  animation: shell-slot-in var(--shell-slot-duration, 160ms) cubic-bezier(0.23, 1, 0.32, 1) var(--shell-slot-delay, 0ms) both;
+}
+
+@keyframes theme-trigger-wiggle {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  33% {
+    rotate: -5deg;
+  }
+  66% {
+    rotate: 5deg;
+  }
+}
+
+.theme-trigger-motion {
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.theme-trigger-button:hover .theme-trigger-motion {
+  transform: translateY(-1px) scale(1.04);
+}
+
+.theme-trigger-button:active .theme-trigger-motion {
+  transform: scale(0.94);
+}
+
+.theme-trigger-wiggle {
+  animation: theme-trigger-wiggle 350ms ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-rail-enter,
+  .shell-body-enter-forward,
+  .shell-body-enter-back,
+  .shell-slot-enter,
+  .theme-trigger-wiggle {
+    animation: none;
+  }
+
+  .theme-trigger-motion,
+  .theme-trigger-button:hover .theme-trigger-motion,
+  .theme-trigger-button:active .theme-trigger-motion {
+    transition: none;
+    transform: none;
+  }
+}
