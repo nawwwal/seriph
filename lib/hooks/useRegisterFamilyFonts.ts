@@ -20,9 +20,16 @@ export function useRegisterFamilyFonts(
 
   useEffect(() => {
     if (!enabled || !user || descriptors.length === 0) return;
+    const controller = new AbortController();
     const getIdToken = (forceRefresh?: boolean) => user.getIdToken(forceRefresh);
     for (const descriptor of descriptors) {
-      void loadAuthenticatedFontFace({ uid: user.uid, getIdToken, descriptor });
+      void loadAuthenticatedFontFace({
+        uid: user.uid,
+        getIdToken,
+        descriptor,
+        signal: controller.signal,
+      });
     }
+    return () => controller.abort();
   }, [descriptors, enabled, user]);
 }

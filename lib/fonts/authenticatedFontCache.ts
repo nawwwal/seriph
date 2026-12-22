@@ -1,8 +1,13 @@
+import { createFontBufferLruCache } from './fontBufferLruCache';
+import type { SharedAbortableTask } from './fontFetchQueue';
+
 export const DEFAULT_TRUSTED_ORIGINS = ['https://seriph.web.app', 'https://seriph.firebaseapp.com'];
 const TRUSTED_PATH_RE = /\/(?:s|d)\//;
 
-export const bufferCache = new Map<string, Promise<ArrayBuffer | null>>();
-export const faceCache = new Map<string, Promise<FontFace | null>>();
+export const bufferCache = createFontBufferLruCache();
+export const inFlightBuffers = new Map<string, SharedAbortableTask<ArrayBuffer | null>>();
+export const faceCache = new Map<string, FontFace>();
+export const inFlightFaces = new Map<string, SharedAbortableTask<FontFace | null>>();
 export const facesByUid = new Map<string, Set<FontFace>>();
 const uidGenerations = new Map<string, number>();
 
@@ -61,10 +66,21 @@ function deleteByUidPrefix(map: Map<string, unknown>, uid: string): void {
   }
 }
 
+function abortInFlight<T>(map: Map<string, SharedAbortableTask<T>>, prefix?: string): void {
+  for (const [key, entry] of Array.from(map.entries())) {
+    if (prefix && !key.startsWith(prefix)) continue;
+    map.delete(key);
+    entry.controller.abort();
+  }
+}
+
 export function clearAuthenticatedFontCache(uid?: string): void {
   if (uid) {
+    const prefix = `${uid}::`;
     uidGenerations.set(uid, generationFor(uid) + 1);
-    deleteByUidPrefix(bufferCache, uid);
+    abortInFlight(inFlightBuffers, prefix);
+    abortInFlight(inFlightFaces, prefix);
+    bufferCache.deleteByPrefix(prefix);
     deleteByUidPrefix(faceCache, uid);
     removeTrackedFaces(uid);
     return;
@@ -73,6 +89,8 @@ export function clearAuthenticatedFontCache(uid?: string): void {
     uidGenerations.set(trackedUid, generationFor(trackedUid) + 1);
     removeTrackedFaces(trackedUid);
   }
+  abortInFlight(inFlightBuffers);
+  abortInFlight(inFlightFaces);
   bufferCache.clear();
   faceCache.clear();
 }

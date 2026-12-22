@@ -12,7 +12,7 @@ import { familyCoverLinkHandlers } from './familyCoverLinkProps';
 import FamilyCoverBody from './familyCoverBody';
 import { isFullFamily, toShelfFamily, useRegisterShelfFace } from './FamilyCoverArt';
 
-const PREVIEW_FONT_ROOT_MARGIN = '1800px';
+const PREVIEW_FONT_ROOT_MARGIN = '500px';
 
 interface FamilyCoverProps {
   family: FontFamily | ShelfFamily;
