@@ -9,9 +9,15 @@ import TypePlaygroundActions from './TypePlaygroundActions';
 import TypePlaygroundControls from './TypePlaygroundControls';
 import TypePlaygroundEditor from './TypePlaygroundEditor';
 import TypePlaygroundStyleSelect from './TypePlaygroundStyleSelect';
+import { toggleOpenTypeFeatureValue } from './openTypeFeatures';
 import { copyTextWithFallback } from './typePlaygroundCopy';
 import { useTypePlayground } from './typePlaygroundHooks';
-import { buildVariationSettings, isItalicFace, serializePlaygroundCss } from './typePlaygroundModel';
+import {
+  buildFeatureSettings,
+  buildVariationSettings,
+  isItalicFace,
+  serializePlaygroundCss,
+} from './typePlaygroundModel';
 import { resetFaceState } from './typePlaygroundState';
 import { letterSpacingCss, lineHeightCss } from './typePlaygroundUnits';
 
@@ -31,6 +37,7 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
   if (!selectedFace || !faceState) return null;
 
   const variations = buildVariationSettings(axes, faceState.axisValues);
+  const featureSettings = buildFeatureSettings(selectedFace.metadata?.openTypeFeatures, faceState.featureValues);
   const cssFamily = axes.length
     ? quoteCssFontFamily(pg.variableFamily)
     : pg.fixedRegistration
@@ -68,6 +75,7 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
         letterSpacing={letterSpacingCss(faceState.letterSpacingValue, faceState.letterSpacingMode)}
         lineHeight={lineHeightCss(faceState.lineHeightValue, faceState.lineHeightMode)}
         fontVariationSettings={variations}
+        fontFeatureSettings={featureSettings}
         familyId={family.id}
       />
       <section className="mt-6">
@@ -75,8 +83,12 @@ export default function TypePlayground({ family, testerRef }: TypePlaygroundProp
           <TypePlaygroundControls
             state={faceState}
             axes={axes}
+            openTypeFeatures={selectedFace.metadata?.openTypeFeatures}
             onPatch={pg.patchFace}
             onAxisChange={(tag, value) => pg.patchFace({ axisValues: { ...faceState.axisValues, [tag]: value } })}
+            onFeatureToggle={(tag, enabled) => pg.patchFace({
+              featureValues: toggleOpenTypeFeatureValue(faceState.featureValues, tag, enabled),
+            })}
           />
         </div>
       </section>

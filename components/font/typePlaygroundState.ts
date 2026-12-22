@@ -1,4 +1,5 @@
 import type { Font, VariableAxis } from '@/models/font.models';
+import { getUserFacingOpenTypeFeatures } from './openTypeFeatures';
 
 export const DEFAULT_FONT_SIZE = 80;
 export const DEFAULT_LETTER_SPACING_MODE = 'em' as const;
@@ -14,6 +15,7 @@ export interface FacePlaygroundState {
   lineHeightMode: '%' | 'px';
   lineHeightValue: number;
   axisValues: Record<string, number>;
+  featureValues: Record<string, boolean>;
 }
 
 export interface TypePlaygroundState {
@@ -76,6 +78,7 @@ export function resetFaceState(face: Font, familyName: string): FacePlaygroundSt
     letterSpacingValue: DEFAULT_LETTER_SPACING_VALUE,
     lineHeightMode: DEFAULT_LINE_HEIGHT_MODE, lineHeightValue: DEFAULT_LINE_HEIGHT_VALUE,
     axisValues: initialAxisValues(face.variableAxes),
+    featureValues: {},
   };
 }
 
@@ -86,11 +89,30 @@ export function createPlaygroundState(fonts: Font[], familyName: string): TypePl
   return { selectedFaceId: selectDefaultFace(uniqueFaces)?.id ?? '', faces };
 }
 
+function sanitizeFeatureValues(
+  availableTags: readonly string[] | undefined,
+  values: Record<string, boolean> | undefined,
+): Record<string, boolean> {
+  if (!values) return {};
+  const supported = new Set(getUserFacingOpenTypeFeatures(availableTags).map((feature) => feature.tag));
+  const next: Record<string, boolean> = {};
+  for (const [tag, enabled] of Object.entries(values)) {
+    if (typeof enabled === 'boolean' && supported.has(tag)) next[tag] = enabled;
+  }
+  return next;
+}
+
 /** Coerce legacy `auto` session state to 100%. */
 function normalizeFaceState(face: FacePlaygroundState): FacePlaygroundState {
   const mode = face.lineHeightMode as string;
-  if (mode === 'px' || mode === '%') return { ...face, lineHeightMode: mode };
-  return { ...face, lineHeightMode: DEFAULT_LINE_HEIGHT_MODE, lineHeightValue: DEFAULT_LINE_HEIGHT_VALUE };
+  const featureValues = face.featureValues ?? {};
+  if (mode === 'px' || mode === '%') return { ...face, lineHeightMode: mode, featureValues };
+  return {
+    ...face,
+    lineHeightMode: DEFAULT_LINE_HEIGHT_MODE,
+    lineHeightValue: DEFAULT_LINE_HEIGHT_VALUE,
+    featureValues,
+  };
 }
 
 export function reconcilePlaygroundState(
@@ -105,6 +127,7 @@ export function reconcilePlaygroundState(
     next.faces[face.id] = normalizeFaceState({
       ...prior,
       axisValues: { ...initialAxisValues(face.variableAxes), ...prior.axisValues },
+      featureValues: sanitizeFeatureValues(face.metadata?.openTypeFeatures, prior.featureValues),
     });
   }
   if (next.faces[previous.selectedFaceId]) next.selectedFaceId = previous.selectedFaceId;
