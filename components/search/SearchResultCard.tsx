@@ -2,12 +2,13 @@
 
 import { memo, useMemo } from 'react';
 import FamilyCover from '@/components/font/FamilyCover';
+import type { CatalogViewMode } from '@/lib/catalog/catalogPreviewStorage';
 import { useFamilyRoutePrefetch } from '@/lib/hooks/useFamilyRoutePrefetch';
 import type { FamilyDetailPreviewInput } from '@/lib/cache/familyDetailPreview';
 import type { SearchResultItem } from '@/models/search.models';
 import type { ShelfFamily } from '@/models/shelf.models';
 
-function SearchResultCard({ r }: { r: SearchResultItem }) {
+function SearchResultCard({ r, mode = 'covers' }: { r: SearchResultItem; mode?: CatalogViewMode }) {
   const familyId = r.slug || r.id;
   const preview = useMemo<FamilyDetailPreviewInput>(() => ({ kind: 'search', item: r }), [r]);
   useFamilyRoutePrefetch(familyId, true, preview);
@@ -38,7 +39,7 @@ function SearchResultCard({ r }: { r: SearchResultItem }) {
     </div>
   ) : undefined;
 
-  return <FamilyCover family={family} mode="covers" footer={footer} />;
+  return <FamilyCover family={family} mode={mode} footer={footer} />;
 }
 
 export default memo(SearchResultCard);
