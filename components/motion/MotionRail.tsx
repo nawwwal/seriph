@@ -1,8 +1,7 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { EASE } from '@/lib/motion/catalogDetailStoryboard';
+import type { CSSProperties, ReactNode } from 'react';
+import { usePrefersReducedMotion } from '@/lib/motion/usePrefersReducedMotion';
 import { cn } from '@/lib/utils/cn';
 
 type Move = { duration: number; ease?: [number, number, number, number] };
@@ -19,26 +18,30 @@ export function MotionRail({
   children: ReactNode;
   move: Move;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = usePrefersReducedMotion();
   if (!open) return null;
 
   const duration = reduce ? 0 : Math.min(0.18, move.duration ?? 0.16);
+  const animateEnter = !reduce && duration > 0;
 
   return (
-    <motion.aside
+    <aside
       data-app-sidebar
       data-alphabet-rail
       className={cn(
         'min-w-0 w-[var(--shell-rail-width)] shrink-0 overflow-hidden border-b border-[var(--ink)] bg-[var(--paper)] lg:border-b-0 lg:border-r',
+        animateEnter && 'shell-rail-enter',
         className,
       )}
-      initial={reduce ? false : { opacity: 0, transform: 'translateX(-8px)' }}
-      animate={{ opacity: 1, transform: 'translateX(0px)' }}
-      transition={{ duration, ease: EASE.out }}
+      style={
+        animateEnter
+          ? ({ '--shell-rail-duration': `${duration}s` } as CSSProperties)
+          : undefined
+      }
     >
       <div className="h-full min-h-0 w-full">
         {children}
       </div>
-    </motion.aside>
+    </aside>
   );
 }
