@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import { useReducedMotion } from 'framer-motion';
+import { usePrefersReducedMotion } from '@/lib/motion/usePrefersReducedMotion';
 import {
   commitShellSnap,
   peekShellSnap,
@@ -20,7 +20,7 @@ export {
 
 /** Geometry move from shared params (or instant). */
 export function useShellMove(to: ShellSnap) {
-  const reduce = useReducedMotion();
+  const reduce = usePrefersReducedMotion();
   const params = useShellMotionParams();
   const from = useMemo(() => peekShellSnap(), []);
   const compact = to.compact;

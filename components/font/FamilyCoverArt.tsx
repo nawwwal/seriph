@@ -37,9 +37,11 @@ export function useRegisterShelfFace(family: FontFamily | ShelfFamily, enabled: 
 
   useEffect(() => {
     if (!enabled || !user || !cdnUrl || weight == null) return;
+    const controller = new AbortController();
     void loadAuthenticatedFontFace({
       uid: user.uid,
       getIdToken: (forceRefresh) => user.getIdToken(forceRefresh),
+      signal: controller.signal,
       descriptor: {
         familyName,
         url: cdnUrl,
@@ -48,6 +50,7 @@ export function useRegisterShelfFace(family: FontFamily | ShelfFamily, enabled: 
         display: 'swap',
       },
     });
+    return () => controller.abort();
   }, [enabled, user, familyName, cdnUrl, weight, italic]);
 }
 

@@ -6,6 +6,7 @@
 @import '../styles/utilities-slider.css';
 @import '../styles/utilities-scrollbar.css';
 @import '../styles/view-transitions-settle.css';
+@import '../styles/shell-motion.css';
 @import '../styles/responsive-shell.css';
 
 @import 'tailwindcss';

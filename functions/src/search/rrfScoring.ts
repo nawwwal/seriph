@@ -1,43 +1,17 @@
 import type { FontFamilyDoc } from "../models/catalog.models";
-import { canonicalSearchClassification } from "./searchClassification";
+import { exactMatchScorePrepared, prepareExactQuery } from "./lexicalMetadata";
+import { ensureEntryLexicalMetadata, type IndexedFamilyEntry } from "./memoryVectorIndex";
+import { fuseFilteredScores } from "./rrfFusion";
+import { isStrictSerifQuery, resolveFamilyClass } from "./rrfRankUtils";
 import { matchesSearchFilters } from "./searchFilters";
-import { exactMatchScore, qualityScore } from "./scoring";
+import { qualityScore } from "./scoring";
 import { DEFAULT_SEARCH_WEIGHTS, type SearchScoreBreakdown, type SearchWeights } from "./scoringTypes";
-import { toSearchItem } from "./searchItem";
-import type { IndexedFamilyEntry } from "./memoryVectorIndex";
 import type { SearchRequest, SearchResultItem } from "./searchTypes";
 import { cosineInt8, quantizeMrlVector } from "./vectorMath";
-
-const RRF_K = 40;
-const MIN_SEMANTIC_SCORE = 0.08;
 
 export interface RrfScoredCandidate {
   family: FontFamilyDoc;
   scores: SearchScoreBreakdown;
-}
-
-function isStrictSerifQuery(query: string): boolean {
-  return /\bserif\b/i.test(query) && !/\bsans\b/i.test(query);
-}
-
-function familyClassification(family: FontFamilyDoc): string {
-  return (
-    canonicalSearchClassification(family.enrichment?.searchClass) ??
-    canonicalSearchClassification(family.enrichment?.classification) ??
-    canonicalSearchClassification(family.classification) ??
-    canonicalSearchClassification(family.category) ??
-    ""
-  );
-}
-
-function rankIndices(candidates: readonly RrfScoredCandidate[], pick: (c: RrfScoredCandidate) => number, threshold: number): Map<number, number> {
-  const eligible = candidates
-    .map((candidate, index) => ({ index, val: pick(candidate) }))
-    .filter((item) => item.val > threshold)
-    .sort((a, b) => b.val - a.val);
-  const ranks = new Map<number, number>();
-  eligible.forEach((item, rank) => ranks.set(item.index, rank + 1));
-  return ranks;
 }
 
 export function fuseRankingsWithRrf({
@@ -55,54 +29,46 @@ export function fuseRankingsWithRrf({
   weights?: SearchWeights;
   inferredClass?: string | null;
 }): SearchResultItem[] {
-  const filtered = candidates.filter(({ family }) => matchesSearchFilters(family, req));
-  if (filtered.length === 0) return [];
-
-  const textRanks = rankIndices(filtered, (c) => c.scores.textSemantic, MIN_SEMANTIC_SCORE);
-  const moodRanks = rankIndices(filtered, (c) => c.scores.moodSemantic, MIN_SEMANTIC_SCORE);
-  const useCaseRanks = rankIndices(filtered, (c) => c.scores.useCaseSemantic, MIN_SEMANTIC_SCORE);
-  const imageRanks = rankIndices(filtered, (c) => c.scores.imageSemantic, MIN_SEMANTIC_SCORE);
-  const exactRanks = rankIndices(filtered, (c) => c.scores.exact, 0);
   const strictSerif = isStrictSerifQuery(normalizedQuery);
-  const maxPossible = (weights.textSemantic + weights.moodSemantic + weights.useCaseSemantic + weights.imageSemantic + weights.exact) / (RRF_K + 1) + 0.16;
-
-  const scored: Array<{ family: FontFamilyDoc; rawScore: number; scores: SearchScoreBreakdown }> = [];
-  for (let i = 0; i < filtered.length; i++) {
-    const { family, scores } = filtered[i]!;
-    const famClass = familyClassification(family);
+  const kept: RrfScoredCandidate[] = [];
+  const familyClasses: string[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i]!;
+    if (!matchesSearchFilters(candidate.family, req)) continue;
+    const famClass = resolveFamilyClass(candidate.family);
     if (strictSerif && famClass === "Sans Serif") continue;
+    kept.push(candidate);
+    familyClasses.push(famClass);
+  }
+  const count = kept.length;
+  if (count === 0) return [];
 
-    let rrf = 0;
-    const tr = textRanks.get(i);
-    if (tr !== undefined) rrf += weights.textSemantic / (RRF_K + tr);
-    const mr = moodRanks.get(i);
-    if (mr !== undefined) rrf += weights.moodSemantic / (RRF_K + mr);
-    const ur = useCaseRanks.get(i);
-    if (ur !== undefined) rrf += weights.useCaseSemantic / (RRF_K + ur);
-    const ir = imageRanks.get(i);
-    if (ir !== undefined) rrf += weights.imageSemantic / (RRF_K + ir);
-    const er = exactRanks.get(i);
-    if (er !== undefined) rrf += weights.exact / (RRF_K + er);
+  const families: FontFamilyDoc[] = new Array(count);
+  const textScores = new Float64Array(count);
+  const moodScores = new Float64Array(count);
+  const useCaseScores = new Float64Array(count);
+  const imageScores = new Float64Array(count);
+  const exactScores = new Float64Array(count);
+  const qualityScores = new Float64Array(count);
 
-    if (rrf === 0 && scores.exact === 0) continue;
-
-    const exactAnchor = scores.exact >= 0.85 ? 0.15 * scores.exact : 0.015 * scores.exact;
-    let rawScore = rrf + exactAnchor + weights.quality * (scores.quality / (RRF_K + 1));
-
-    if (inferredClass) {
-      if (famClass === inferredClass) rawScore *= 1.15;
-      else if (famClass) rawScore *= 0.8;
-    }
-
-    scored.push({ family, rawScore, scores });
+  for (let i = 0; i < count; i++) {
+    const { family, scores } = kept[i]!;
+    families[i] = family;
+    textScores[i] = scores.textSemantic;
+    moodScores[i] = scores.moodSemantic;
+    useCaseScores[i] = scores.useCaseSemantic;
+    imageScores[i] = scores.imageSemantic;
+    exactScores[i] = scores.exact;
+    qualityScores[i] = scores.quality;
   }
 
-  return scored
-    .sort((a, b) => b.rawScore - a.rawScore || a.family.name.localeCompare(b.family.name))
-    .slice(0, topK)
-    .map(({ family, rawScore, scores }) =>
-      toSearchItem(family, Math.min(1, rawScore / maxPossible), req.debug ? scores : undefined),
-    );
+  return fuseFilteredScores({
+    data: { families, familyClasses, textScores, moodScores, useCaseScores, imageScores, exactScores, qualityScores },
+    req,
+    topK,
+    weights,
+    inferredClass,
+  });
 }
 
 export function rankMemoryCatalog({
@@ -125,20 +91,59 @@ export function rankMemoryCatalog({
   const similarTarget = req.similarTo
     ? entries.find((entry) => entry.id === req.similarTo || entry.family.slug === req.similarTo)
     : undefined;
-  const qImage = similarTarget ? (similarTarget.imageVec ?? similarTarget.textVec) : quantizeMrlVector(queryVector);
-  const qText = similarTarget ? (similarTarget.textVec ?? similarTarget.imageVec) : quantizeMrlVector(queryVector);
+  const strictSerif = isStrictSerifQuery(normalizedQuery);
+  const keptEntries: IndexedFamilyEntry[] = [];
+  const keptMeta = [];
+  const familyClasses: string[] = [];
 
-  const candidates: RrfScoredCandidate[] = entries.map((entry) => ({
-    family: entry.family,
-    scores: {
-      textSemantic: cosineInt8(qText, entry.textVec),
-      moodSemantic: qText && !req.similarTo ? cosineInt8(qText, entry.moodVec) : 0,
-      useCaseSemantic: qText && !req.similarTo ? cosineInt8(qText, entry.useCaseVec) : 0,
-      imageSemantic: cosineInt8(qImage, entry.imageVec),
-      exact: normalizedQuery && !req.similarTo ? exactMatchScore(normalizedQuery, entry.family) : 0,
-      quality: qualityScore(entry.family),
-    },
-  }));
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const meta = ensureEntryLexicalMetadata(entry);
+    if (!matchesSearchFilters(entry.family, req, meta.filterClass)) continue;
+    const famClass = resolveFamilyClass(entry.family, meta.filterClass);
+    if (strictSerif && famClass === "Sans Serif") continue;
+    keptEntries.push(entry);
+    keptMeta.push(meta);
+    familyClasses.push(famClass);
+  }
 
-  return fuseRankingsWithRrf({ candidates, normalizedQuery, req, topK, weights, inferredClass });
+  const count = keptEntries.length;
+  if (count === 0 || topK <= 0) return [];
+
+  const quantizedQuery = similarTarget ? undefined : quantizeMrlVector(queryVector);
+  const qImage = similarTarget ? (similarTarget.imageVec ?? similarTarget.textVec) : quantizedQuery;
+  const qText = similarTarget ? (similarTarget.textVec ?? similarTarget.imageVec) : quantizedQuery;
+  const scoreMoodAndUseCase = Boolean(qText && !req.similarTo);
+  const preparedQuery = normalizedQuery && !req.similarTo ? prepareExactQuery(normalizedQuery) : null;
+
+  const families: FontFamilyDoc[] = new Array(count);
+  const textScores = new Float64Array(count);
+  const moodScores = new Float64Array(count);
+  const useCaseScores = new Float64Array(count);
+  const imageScores = new Float64Array(count);
+  const exactScores = new Float64Array(count);
+  const qualityScores = new Float64Array(count);
+
+  for (let i = 0; i < count; i++) {
+    const entry = keptEntries[i]!;
+    families[i] = entry.family;
+    textScores[i] = cosineInt8(qText, entry.textVec);
+    if (scoreMoodAndUseCase) {
+      moodScores[i] = cosineInt8(qText, entry.moodVec);
+      useCaseScores[i] = cosineInt8(qText, entry.useCaseVec);
+    }
+    imageScores[i] = cosineInt8(qImage, entry.imageVec);
+    if (preparedQuery) {
+      exactScores[i] = exactMatchScorePrepared(preparedQuery, keptMeta[i]!);
+    }
+    qualityScores[i] = qualityScore(entry.family);
+  }
+
+  return fuseFilteredScores({
+    data: { families, familyClasses, textScores, moodScores, useCaseScores, imageScores, exactScores, qualityScores },
+    req,
+    topK,
+    weights,
+    inferredClass,
+  });
 }

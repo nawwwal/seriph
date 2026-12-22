@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useReducedMotion } from 'framer-motion';
+import { usePrefersReducedMotion } from '@/lib/motion/usePrefersReducedMotion';
 import FamilyCover from '@/components/font/FamilyCover';
 import { FontFamily } from '@/models/font.models';
 import type { ShelfFamily } from '@/models/shelf.models';
@@ -64,7 +64,7 @@ function buildFamilyMotionTokens(families: Array<FontFamily | ShelfFamily>): Fam
 }
 
 export default function ShelfFamilyGrid(props: ShelfFamilyGridProps) {
-  const shouldReduceMotion = useReducedMotion() ?? false;
+  const shouldReduceMotion = usePrefersReducedMotion();
   const [previousFamilies, setPreviousFamilies] = useState(() => props.families);
   const [previousFamilyTokens, setPreviousFamilyTokens] = useState<FamilyMotionTokens>(
     () => buildFamilyMotionTokens(props.families)

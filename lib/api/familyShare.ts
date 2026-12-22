@@ -1,20 +1,37 @@
 import type { Font, FontFamilyShare } from '@/models/font.models';
 
 export type ShareAction = 'enable' | 'disable' | 'rotate';
+export type CssDisplayStrategy = 'swap' | 'optional' | 'fallback';
+
+export interface PublicShareUrls {
+  cssHref: string;
+  linkSnippet: string;
+  importSnippet: string;
+  woff2Url: string;
+}
 
 interface ApiEnvelope<T> {
   data?: T;
   error?: { message?: string };
 }
 
-function isItalic(font: Font): boolean {
-  return Boolean(font.italic) || /italic|oblique/i.test(`${font.subfamily || ''} ${font.style || ''}`);
+export function isItalicFont(font: Font): boolean {
+  const metadata = font.metadata;
+  const canonicalStyle = metadata
+    ? [metadata.styleName, metadata.fontStyle].filter((value): value is string => typeof value === 'string').join(' ')
+    : '';
+  return (
+    Boolean(font.italic) ||
+    metadata?.italic === true ||
+    metadata?.isItalic === true ||
+    /italic|oblique/i.test(`${font.subfamily || ''} ${font.style || ''} ${canonicalStyle}`)
+  );
 }
 
 export function buildCss2Spec(fonts: Font[]): string {
   if (fonts.length === 0) return '';
-  if (fonts.some(isItalic)) {
-    const tuples = [...new Set(fonts.map((font) => `${isItalic(font) ? 1 : 0},${font.weight || 400}`))]
+  if (fonts.some(isItalicFont)) {
+    const tuples = [...new Set(fonts.map((font) => `${isItalicFont(font) ? 1 : 0},${font.weight || 400}`))]
       .sort((a, b) => {
         const [ia, wa] = a.split(',').map(Number);
         const [ib, wb] = b.split(',').map(Number);
@@ -27,6 +44,8 @@ export function buildCss2Spec(fonts: Font[]): string {
   return weights[0] && weights[0] !== 400 ? `:wght@${weights[0]}` : '';
 }
 
+const EMPTY_SHARE_URLS: PublicShareUrls = { cssHref: '', linkSnippet: '', importSnippet: '', woff2Url: '' };
+
 /** Build public share URLs with the opaque share token and without exposing raw ownerId. */
 export function buildPublicShareUrls({
   cdnUrl,
@@ -34,24 +53,27 @@ export function buildPublicShareUrls({
   fonts,
   shareToken,
   ownerId,
+  display = 'swap',
 }: {
   cdnUrl?: string;
   familyName: string;
   fonts: Font[];
   shareToken?: string;
   ownerId?: string;
-}): { cssHref: string; linkSnippet: string; woff2Url: string } {
-  if (!shareToken || !cdnUrl) return { cssHref: '', linkSnippet: '', woff2Url: '' };
+  display?: CssDisplayStrategy;
+}): PublicShareUrls {
+  if (!shareToken || !cdnUrl) return EMPTY_SHARE_URLS;
   let parsed: URL;
   try {
     parsed = new URL(cdnUrl);
   } catch {
-    return { cssHref: '', linkSnippet: '', woff2Url: '' };
+    return EMPTY_SHARE_URLS;
   }
 
   const familyParam = encodeURIComponent(familyName).replace(/%20/g, '+');
-  const cssHref = `${parsed.origin}/css2?family=${familyParam}${buildCss2Spec(fonts)}&display=swap&token=${encodeURIComponent(shareToken)}`;
+  const cssHref = `${parsed.origin}/css2?family=${familyParam}${buildCss2Spec(fonts)}&display=${display}&token=${encodeURIComponent(shareToken)}`;
   const linkSnippet = `<link rel="stylesheet" href="${cssHref}">`;
+  const importSnippet = `@import url('${cssHref}');`;
 
   const publicWoff2 = new URL(parsed.toString());
   if (ownerId) {
@@ -64,7 +86,7 @@ export function buildPublicShareUrls({
     }
   }
   publicWoff2.searchParams.set('token', shareToken);
-  return { cssHref, linkSnippet, woff2Url: publicWoff2.toString() };
+  return { cssHref, linkSnippet, importSnippet, woff2Url: publicWoff2.toString() };
 }
 
 export async function updateFamilyShare({
