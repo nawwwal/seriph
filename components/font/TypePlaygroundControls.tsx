@@ -12,6 +12,7 @@ interface TypePlaygroundControlsProps {
   onPatch: (patch: Partial<FacePlaygroundState>) => void;
   onAxisChange: (tag: string, value: number) => void;
   onFeatureToggle: (tag: string, enabled: boolean) => void;
+  hideFontSize?: boolean;
 }
 
 /** Size / tracking / leading / axis sliders + OpenType feature chips. Reset + Copy live next to style. */
@@ -22,6 +23,7 @@ export default function TypePlaygroundControls({
   onPatch,
   onAxisChange,
   onFeatureToggle,
+  hideFontSize = false,
 }: TypePlaygroundControlsProps) {
   return (
     <>
@@ -30,6 +32,7 @@ export default function TypePlaygroundControls({
         axes={axes}
         onPatch={onPatch}
         onAxisChange={onAxisChange}
+        hideFontSize={hideFontSize}
       />
       <TypePlaygroundFeatures
         openTypeFeatures={openTypeFeatures}

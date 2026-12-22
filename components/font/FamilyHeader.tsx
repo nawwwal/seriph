@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import type { FontFamily } from '@/models/font.models';
+import { useOptionalFamilyDetail } from './FamilyDetailContext';
 
 interface FamilyHeaderProps {
   family: FontFamily;
@@ -26,10 +27,12 @@ function uniqueTags(values: readonly string[]): string[] {
 }
 
 export default function FamilyHeader({ family }: FamilyHeaderProps) {
+  const ctx = useOptionalFamilyDetail();
   const meta = family.metadata;
   const pairingFamilies = meta?.enrichment?.pairingFamilies ?? [];
   const tags = uniqueTags([...(meta?.moods ?? []), ...(meta?.useCases ?? [])]);
   const peopleNames = (meta?.people ?? []).map((p) => p.name).filter(Boolean);
+  const activePairingId = ctx?.state.playgroundMode === 'pairing' ? ctx.state.pairingTarget?.id : null;
 
   return (
     <header className="w-full rule-b pb-4 sm:pb-5 md:pb-6">
@@ -55,16 +58,41 @@ export default function FamilyHeader({ family }: FamilyHeaderProps) {
       )}
       {pairingFamilies.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {pairingFamilies.map((pair) => (
-            <Link
-              key={pair.id}
-              href={`/family/${pair.slug}`}
-              className="inline-flex items-center gap-1 rule rounded-[var(--radius)] px-2.5 py-1 text-xs font-bold uppercase btn-ink transition-colors whitespace-nowrap"
-            >
-              <span>{pair.name}</span>
-              <ArrowUpRight size={12} className="shrink-0 opacity-70" aria-hidden="true" />
-            </Link>
-          ))}
+          {pairingFamilies.map((pair) => {
+            const isActive = activePairingId === pair.id;
+            return (
+              <div
+                key={pair.id}
+                className={`inline-flex items-stretch rule rounded-[var(--radius)] overflow-hidden transition-colors whitespace-nowrap ${isActive ? 'bg-[var(--ink)] text-[var(--paper)]' : ''}`}
+              >
+                {ctx ? (
+                  <button
+                    type="button"
+                    onClick={() => ctx.actions.openPairing(pair)}
+                    aria-pressed={isActive}
+                    className={`px-2.5 py-1 text-xs font-bold uppercase transition-colors cursor-pointer theme-focus-ring ${isActive ? '' : 'btn-ink'}`}
+                  >
+                    {pair.name}
+                  </button>
+                ) : (
+                  <Link
+                    href={`/family/${pair.slug}`}
+                    className="px-2.5 py-1 text-xs font-bold uppercase btn-ink transition-colors theme-focus-ring"
+                  >
+                    {pair.name}
+                  </Link>
+                )}
+                <Link
+                  href={`/family/${pair.slug}`}
+                  aria-label={`Open ${pair.name} family page`}
+                  title={`Open ${pair.name}`}
+                  className={`inline-flex items-center px-1.5 py-1 border-l border-[color-mix(in_srgb,currentColor_20%,transparent)] transition-colors theme-focus-ring ${isActive ? 'hover:opacity-80' : 'btn-ink opacity-75 hover:opacity-100'}`}
+                >
+                  <ArrowUpRight size={12} className="shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+            );
+          })}
         </div>
       )}
       {peopleNames.length > 0 && (

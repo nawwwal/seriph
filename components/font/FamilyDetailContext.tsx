@@ -1,41 +1,22 @@
 'use client';
 
-import { createContext, use, useCallback, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, use, useCallback, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import type { Font, FontFamily } from '@/models/font.models';
-import { selectDefaultFace } from '@/components/font/typePlaygroundState';
+import { defaultSampleText, selectDefaultFace } from '@/components/font/typePlaygroundState';
+import type { PairingTarget, PlaygroundMode } from '@/components/font/typePlaygroundPairingModel';
+import type {
+  FamilyDetailContextActions,
+  FamilyDetailContextMeta,
+  FamilyDetailContextState,
+  FamilyDetailContextValue,
+} from './familyDetailContextTypes';
 
-export interface FamilyDetailContextState {
-  family: FontFamily;
-  isPreview: boolean;
-  error: string | null;
-  selectedFaceId: string | null;
-  selectedFace: Font | undefined;
-  isDeleteOpen: boolean;
-  isDeleting: boolean;
-  deleteError: string | null;
-}
-
-export interface FamilyDetailContextActions {
-  selectFace: (face: Font | undefined) => void;
-  focusPlayground: () => void;
-  retryLoad: () => void;
-  addStyleFiles: (event: ChangeEvent<HTMLInputElement>) => void;
-  registerEditor: (node: HTMLTextAreaElement | null) => void;
-  requestDelete: () => void;
-  cancelDelete: () => void;
-  confirmDelete: () => Promise<void>;
-}
-
-export interface FamilyDetailContextMeta {
-  testerRef: RefObject<HTMLDivElement | null>;
-  editorRef: RefObject<HTMLTextAreaElement | null>;
-}
-
-export interface FamilyDetailContextValue {
-  state: FamilyDetailContextState;
-  actions: FamilyDetailContextActions;
-  meta: FamilyDetailContextMeta;
-}
+export type {
+  FamilyDetailContextActions,
+  FamilyDetailContextMeta,
+  FamilyDetailContextState,
+  FamilyDetailContextValue,
+} from './familyDetailContextTypes';
 
 const FamilyDetailContext = createContext<FamilyDetailContextValue | undefined>(undefined);
 
@@ -63,6 +44,9 @@ export function FamilyDetailProvider({
   const testerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const [selectedFaceId, setSelectedFaceId] = useState<string | null>(null);
+  const [playgroundMode, setPlaygroundMode] = useState<PlaygroundMode>('single');
+  const [pairingTarget, setPairingTarget] = useState<PairingTarget | null>(null);
+  const [playgroundText, setPlaygroundText] = useState<string>(() => defaultSampleText(family.name));
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
   const selectedFace = useMemo(() => {
@@ -75,6 +59,14 @@ export function FamilyDetailProvider({
     testerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }));
   }, []);
+  const openPairing = useCallback((target: PairingTarget) => {
+    setPairingTarget(target);
+    setPlaygroundMode('pairing');
+    requestAnimationFrame(() => {
+      testerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }));
+    });
+  }, []);
   const registerEditor = useCallback((node: HTMLTextAreaElement | null) => {
     editorRef.current = node;
   }, []);
@@ -86,23 +78,18 @@ export function FamilyDetailProvider({
     await onDeleteFamily?.();
   }, [onDeleteFamily]);
 
-  const state = useMemo<FamilyDetailContextState>(
-    () => ({ family, isPreview, error, selectedFaceId, selectedFace, isDeleteOpen, isDeleting, deleteError }),
-    [family, isPreview, error, selectedFaceId, selectedFace, isDeleteOpen, isDeleting, deleteError],
-  );
-  const actions = useMemo<FamilyDetailContextActions>(
-    () => ({
-      selectFace,
-      focusPlayground,
-      retryLoad: onRetryLoad,
-      addStyleFiles: onAddStyleFiles,
-      registerEditor,
-      requestDelete,
-      cancelDelete,
-      confirmDelete,
-    }),
-    [selectFace, focusPlayground, onRetryLoad, onAddStyleFiles, registerEditor, requestDelete, cancelDelete, confirmDelete],
-  );
+  const state = useMemo<FamilyDetailContextState>(() => ({
+    family, isPreview, error, selectedFaceId, selectedFace,
+    playgroundMode, pairingTarget, playgroundText,
+    isDeleteOpen, isDeleting, deleteError,
+  }), [family, isPreview, error, selectedFaceId, selectedFace, playgroundMode, pairingTarget, playgroundText, isDeleteOpen, isDeleting, deleteError]);
+
+  const actions = useMemo<FamilyDetailContextActions>(() => ({
+    selectFace, setPlaygroundMode, setPairingTarget, openPairing, setPlaygroundText,
+    focusPlayground, retryLoad: onRetryLoad, addStyleFiles: onAddStyleFiles,
+    registerEditor, requestDelete, cancelDelete, confirmDelete,
+  }), [selectFace, openPairing, focusPlayground, onRetryLoad, onAddStyleFiles, registerEditor, requestDelete, cancelDelete, confirmDelete]);
+
   const meta = useMemo<FamilyDetailContextMeta>(() => ({ testerRef, editorRef }), []);
   const value = useMemo<FamilyDetailContextValue>(() => ({ state, actions, meta }), [state, actions, meta]);
 
