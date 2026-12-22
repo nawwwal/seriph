@@ -1,54 +1,25 @@
 import type { FontFamilyDoc } from "../models/catalog.models";
-import { canonicalSearchClassification } from "./searchClassification";
-import { normalizeSearchText, tokenizeSearchText, type SearchVectorLane } from "./searchDocument";
+import {
+  computeFamilyLexicalMetadata,
+  exactMatchScorePrepared,
+  prepareExactQuery,
+  type FamilyLexicalMetadata,
+  type PreparedExactQuery,
+} from "./lexicalMetadata";
+import type { SearchVectorLane } from "./searchDocument";
 import { DEFAULT_SEARCH_WEIGHTS, EMPTY_SCORES, clamp01, type SearchCandidate, type SearchScoreBreakdown, type SearchWeights } from "./scoringTypes";
 
-export { DEFAULT_SEARCH_WEIGHTS };
-export type { SearchCandidate, SearchScoreBreakdown, SearchWeights };
+export { DEFAULT_SEARCH_WEIGHTS, computeFamilyLexicalMetadata, exactMatchScorePrepared, prepareExactQuery };
+export type { FamilyLexicalMetadata, PreparedExactQuery, SearchCandidate, SearchScoreBreakdown, SearchWeights };
 
 export function semanticScoreFromDistance(distance: unknown): number {
   return typeof distance === "number" ? clamp01(1 - distance) : 0;
 }
 
-function nameScore(query: string, family: FontFamilyDoc): number {
-  const normalizedName = normalizeSearchText(family.name);
-  if (!query || !normalizedName) return 0;
-  if (query === normalizedName) return 1;
-  if (normalizedName.startsWith(query)) return 0.88;
-  if (normalizedName.includes(query)) return 0.78;
-  return 0;
-}
-
-function classificationMatchScore(query: string, family: FontFamilyDoc): number {
-  const canonicalFamily = canonicalSearchClassification(family.enrichment?.classification ?? family.classification ?? family.category);
-  const canonicalQuery = canonicalSearchClassification(query);
-  if (canonicalFamily && canonicalQuery) return canonicalFamily === canonicalQuery ? 0.75 : 0;
-  const normalizedClass = normalizeSearchText(family.enrichment?.classification ?? family.classification ?? "");
-  if (!normalizedClass || !query) return 0;
-  if (query === "serif" && /\bsans\b/.test(normalizedClass)) return 0;
-  return new RegExp(`\\b${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(normalizedClass) ? 0.7 : 0;
-}
-
 export function exactMatchScore(rawQuery: string, family: FontFamilyDoc): number {
-  const query = normalizeSearchText(rawQuery);
-  const queryTokens = tokenizeSearchText([query]);
-  if (!queryTokens.length) return 0;
-
-  const tokenSet = new Set(family.searchTokens ?? tokenizeSearchText([
-    family.name,
-    family.slug,
-    family.fileBase,
-    family.category,
-    family.classification,
-    family.enrichment?.classification,
-    ...(family.enrichment?.moods ?? []),
-    ...(family.enrichment?.useCases ?? []),
-  ]));
-
-  const filteredTokens = query === "serif" && tokenSet.has("sans") ? new Set([...tokenSet].filter((t) => t !== "serif")) : tokenSet;
-  const matches = queryTokens.filter((token) => filteredTokens.has(token)).length;
-  const tokenScore = matches / queryTokens.length;
-  return clamp01(Math.max(nameScore(query, family), tokenScore, classificationMatchScore(query, family)));
+  const prepared = prepareExactQuery(rawQuery);
+  if (!prepared.tokens.length) return 0;
+  return exactMatchScorePrepared(prepared, computeFamilyLexicalMetadata(family));
 }
 
 export function qualityScore(family: FontFamilyDoc): number {
