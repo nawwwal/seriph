@@ -1,19 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import type { CatalogViewMode } from '@/lib/catalog/catalogPreviewStorage';
 import { useSafeCoverFontNormalization } from './useSafeCoverFontNormalization';
-import FittedSpecimenLine from './FittedSpecimenLine';
-import { quoteCssFontFamily } from '@/lib/utils/cssFont';
+import FamilySpecimenView from './FamilySpecimenView';
 
-const UPPERCASE_SAMPLE = 'ABCDEFGHIJKLM';
-const LOWERCASE_SAMPLE = 'abcdefghijklm';
-
-/** Single-plane identity and specimen layout for a family cover card. */
+/** Single-plane identity and specimen layout for a family cover card or list row. */
 export default function FamilyCoverBody({
   name,
   styleCount,
   isVariable,
   classification,
+  mode = 'covers',
+  previewText = '',
+  previewSize = 36,
   inView = true,
   normalizeFont,
 }: {
@@ -21,58 +20,45 @@ export default function FamilyCoverBody({
   styleCount: number;
   isVariable?: boolean;
   classification: string;
+  mode?: CatalogViewMode;
+  previewText?: string;
+  previewSize?: number;
   inView?: boolean;
   normalizeFont: boolean;
 }) {
   const fontSizeAdjust = useSafeCoverFontNormalization(name, normalizeFont);
-  const [specimenScale, setSpecimenScale] = useState(1);
   const styleLabel = `${styleCount} ${styleCount === 1 ? 'style' : 'styles'}`;
+  const isList = mode === 'list';
 
   return (
-    <div className="flex min-h-[260px] flex-1 flex-col bg-[var(--paper)] p-5 sm:p-6">
-      <div className="min-w-0 pr-10">
+    <div
+      className={
+        isList
+          ? 'flex w-full min-w-0 flex-1 flex-col bg-[var(--paper)] px-5 py-4 sm:px-6'
+          : 'flex min-h-[260px] flex-1 flex-col bg-[var(--paper)] p-5 sm:p-6'
+      }
+    >
+      <div
+        className={
+          isList
+            ? 'flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pr-10'
+            : 'min-w-0 pr-10'
+        }
+      >
         <h2 className="truncate text-base font-bold leading-tight">{name}</h2>
-        <p className="mt-1 truncate text-sm font-normal opacity-60">
+        <p className={isList ? 'truncate text-sm font-normal opacity-60' : 'mt-1 truncate text-sm font-normal opacity-60'}>
           {styleLabel} · {isVariable ? 'Variable' : 'Static'} · {classification}
         </p>
       </div>
 
-      <div
-        className="family-sample mt-auto min-w-0 pt-8"
-        style={{ fontFamily: quoteCssFontFamily(name), fontSizeAdjust, letterSpacing: '0' }}
-      >
-        <FittedSpecimenLine
-          allowGrowth
-          className="pb-[12px] text-6xl font-normal leading-none sm:text-7xl"
-          fontFamily={name}
-          frameClassName="h-24"
-          hiddenFromScreenReaders
-          inView={inView}
-          minFill={0.18}
-          onScaleChange={setSpecimenScale}
-          targetFill={0.3}
-        >
-          Aa
-        </FittedSpecimenLine>
-        <FittedSpecimenLine
-          className="text-2xl font-normal leading-snug"
-          fontFamily={name}
-          frameClassName="h-10"
-          inView={inView}
-          preferredScale={specimenScale}
-        >
-          {UPPERCASE_SAMPLE}
-        </FittedSpecimenLine>
-        <FittedSpecimenLine
-          className="text-2xl font-normal leading-snug"
-          fontFamily={name}
-          frameClassName="h-10"
-          inView={inView}
-          preferredScale={specimenScale}
-        >
-          {LOWERCASE_SAMPLE}
-        </FittedSpecimenLine>
-      </div>
+      <FamilySpecimenView
+        name={name}
+        mode={mode}
+        previewText={previewText}
+        previewSize={previewSize}
+        inView={inView}
+        fontSizeAdjust={fontSizeAdjust}
+      />
     </div>
   );
 }

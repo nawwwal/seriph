@@ -1,6 +1,7 @@
 'use client';
 
 import type { RefObject } from 'react';
+import CatalogPreviewBar from '@/components/catalog/CatalogPreviewBar';
 import ShelfSelectionBar from '@/components/home/ShelfSelectionBar';
 import HomePageShelfContent from '@/components/home/HomePageShelfContent';
 import { Button } from '@/components/ui/Button';
@@ -46,23 +47,28 @@ export default function HomeCatalogCanvas({
           <Button onClick={view.shelf.reload} className="mt-4 px-6" size="mdText">Try Again</Button>
         </div>
       ) : (
-        <HomePageShelfContent
-          shelf={view.shelf}
-          families={view.pagedFamilies}
-          flatGrid={view.sort === 'recent' || view.sort === 'styles-desc'}
-          hasMore={view.needsFullPool ? view.hasMoreClient : (view.sort === 'name-asc' && !view.hasActiveFilters && view.shelf.hasMore)}
-          isLoadingMore={view.needsFullPool ? false : view.shelf.isLoadingMore}
-          error={view.needsFullPool ? null : view.shelf.error}
-          onLoadMore={view.needsFullPool ? view.loadMoreClient : view.shelf.loadMore}
-          mutations={view.mutations}
-          mergeSuggestions={view.mergeSuggestions}
-          onDismissSuggestion={view.onDismissSuggestion}
-          hasActiveFilters={view.hasActiveFilters}
-          onResetFilters={view.resetFilters}
-          isEmpty={view.isEmpty}
-          showShelfSkeleton={view.showShelfSkeleton}
-          onImport={view.handleAddFonts}
-        />
+        <>
+          {!view.isEmpty && !view.showShelfSkeleton && (
+            <CatalogPreviewBar className="mb-4" />
+          )}
+          <HomePageShelfContent
+            shelf={view.shelf}
+            families={view.pagedFamilies}
+            flatGrid={view.sort === 'recent' || view.sort === 'styles-desc'}
+            hasMore={view.needsFullPool ? view.hasMoreClient : (view.sort === 'name-asc' && !view.hasActiveFilters && view.shelf.hasMore)}
+            isLoadingMore={view.needsFullPool ? false : view.shelf.isLoadingMore}
+            error={view.needsFullPool ? null : view.shelf.error}
+            onLoadMore={view.needsFullPool ? view.loadMoreClient : view.shelf.loadMore}
+            mutations={view.mutations}
+            mergeSuggestions={view.mergeSuggestions}
+            onDismissSuggestion={view.onDismissSuggestion}
+            hasActiveFilters={view.hasActiveFilters}
+            onResetFilters={view.resetFilters}
+            isEmpty={view.isEmpty}
+            showShelfSkeleton={view.showShelfSkeleton}
+            onImport={view.handleAddFonts}
+          />
+        </>
       )}
     </div>
   );
